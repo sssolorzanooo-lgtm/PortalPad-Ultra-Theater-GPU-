@@ -1,0 +1,101 @@
+<resources>
+    <string name="app_name">PortalPad Ultra</string>
+
+    <!-- Main screen -->
+    <string name="enable">Enable</string>
+    <string name="disable">Disable</string>
+    <string name="input_mode">Input Mode</string>
+    <string name="trackpad">Trackpad</string>
+    <string name="air_mouse">Air Mouse</string>
+    <string name="media_controls">Media Controls</string>
+    <string name="target_display">Target Display</string>
+    <string name="no_external_display">No external display</string>
+    <string name="display_dpi">Display DPI: %1$d</string>
+
+    <!-- Configuration -->
+    <string name="configuration">Configuration</string>
+    <string name="home_button_action">Home button action: %1$s</string>
+    <string name="back_button_action">Back button action: %1$s</string>
+    <string name="dock_setup">Dock setup</string>
+    <string name="show_finger_dots">Show finger dots</string>
+    <string name="enable_mouse_hover">Enable mouse hover</string>
+    <string name="floating_nav_buttons">Floating navigation buttons</string>
+    <string name="show_keyboard_target">Show keyboard on target display</string>
+    <string name="auto_launch_after_move">Auto-launch trackpad after app move</string>
+    <string name="auto_launch_when_enabled">Auto-launch trackpad when enabled</string>
+    <string name="auto_activate_external">Auto-activate on external display</string>
+    <string name="lock_when_disconnect">Lock screen when display disconnects</string>
+
+    <!-- Experimental -->
+    <string name="experimental">Experimental</string>
+    <string name="system_decorations">Enable system display decorations</string>
+    <string name="allow_lockscreen">Allow lockscreen display</string>
+    <string name="multi_window">Enable multi-window on external display</string>
+
+    <!-- Shizuku -->
+    <string name="shizuku_status">Shizuku: %1$s</string>
+    <string name="shizuku_running">running</string>
+    <string name="shizuku_not_running">not running</string>
+    <string name="shizuku_authorize">Authorize Shizuku</string>
+    <string name="restart_shizuku">Restart Shizuku service</string>
+
+    <!-- Picker -->
+    <string name="pick_app_or_activity">Pick app or activity</string>
+    <string name="search_apps">Search apps</string>
+    <string name="show_activities">Show activities</string>
+
+    <!-- Trackpad UI -->
+    <string name="mode_trackpad">Trackpad</string>
+    <string name="mode_media">Media</string>
+    <string name="hdmi_screen">HDMI Screen (%1$dx%2$d)</string>
+    <string name="hide_to_previous_app">Hide to previous app</string>
+    <string name="side_mode_button_label">Side</string>
+    <string name="side_mode_menu_title">Side Mode (Dock screen)</string>
+    <string name="side_mode_off_option">Off (Regular fullscreen)</string>
+    <string name="side_mode_off_subtitle">Show external display centered in normal fullscreen</string>
+    <string name="side_mode_corner_label">Position</string>
+    <string name="side_mode_size_label">Size (%1$s): %2$d%%</string>
+    <string name="side_mode_all_modes_note">Applies to Air Mouse, Trackpad, and Remote. Resets to fullscreen on disconnect.</string>
+    <string name="side_mode_cd">Side Mode dock options</string>
+    <string name="theater_mode_cd">Theater Seating options</string>
+    <string name="theater_mode_menu_title">Theater Seating</string>
+    <string name="theater_mode_off_option">Regular Fullscreen (Off)</string>
+    <string name="theater_mode_off_subtitle">Return to standard full-panel display</string>
+    <string name="theater_mode_rooms_label">Dark 8K Theaters &amp; Home</string>
+    <string name="theater_mode_zoom_label">Screen size: %1$d%%</string>
+    <string name="theater_mode_zoom_note">Zoom out to reveal seats, walls &amp; ceiling — 100% fills the panel</string>
+
+
+    <!-- Dock settings -->
+    <string name="dock_icon_size">Dock icon size: %1$d dp</string>
+    <string name="dock_visible_items">Dock visible items: %1$d</string>
+
+    <!-- Foreground service notification -->
+    <string name="notif_action_stop_service">Stop service</string>
+
+    <!-- Trackpad & Air Mouse Home intercept -->
+    <string name="pref_phone_home_external_home_label">Phone Home controls external Home</string>
+    <string name="pref_phone_home_external_home_desc">While using Touchpad or Air Mouse, pressing or gesturing Home once triggers your external display Home action. Press or gesture Home twice within 1.5 seconds to exit to your phone.</string>
+    <string name="pref_show_click_buttons_label">Show Left / Right click buttons</string>
+    <string name="pref_show_click_buttons_desc">ON: show dedicated Left click and Right click buttons below the trackpad and air mouse surface. OFF (default): hide both click buttons so the touch and scroll area expands into the space below.</string>
+
+    <!-- Trackpad multi-finger gestures -->
+    <string name="pref_three_finger_tap_enabled_label">Three-finger tap</string>
+    <string name="pref_three_finger_tap_enabled_desc">Tap the touchpad or air-mouse surface with three fingers to trigger the selected action (Play / pause media by default).</string>
+
+    <!-- Accessibility service: auto-open the typing relay on field focus -->
+    <string name="accessibility_service_description">Lets PortalPad notice when a text field on the glasses is tapped or focused — including when you tap something that opens one, like a search icon — and automatically open the phone typing page, so you can type into apps on the external display without reaching for the keyboard button. PortalPad watches only editable fields on the external display, and reads the focused field\'s current text solely to show it in the typing page for editing. It does not store or transmit your content.</string>
+
+    <!-- Input-Only Mode & Reconnect Chooser -->
+    <string name="input_only_overlay_needed_label">Allow Draw Over Other Apps to show fallback cursor</string>
+    <string name="input_only_overlay_needed_action">Grant</string>
+    <string name="input_only_a11y_layer_tip_label">Enable Accessibility so cursor draws over taskbar</string>
+    <string name="input_only_a11y_layer_tip_action">Enable</string>
+    <string name="reconnect_mode_title">External display reconnected</string>
+    <string name="reconnect_mode_subtitle">You recently used Input-Only mode. Choose how to continue:</string>
+    <string name="reconnect_mode_input_only">Input Only</string>
+    <string name="reconnect_mode_input_only_desc">Control native desktop directly</string>
+    <string name="reconnect_mode_portalpad">PortalPad</string>
+    <string name="reconnect_mode_portalpad_desc">Open full PortalPad display</string>
+    <string name="reconnect_mode_countdown">Starting PortalPad in %1$ds…</string>
+</resources>

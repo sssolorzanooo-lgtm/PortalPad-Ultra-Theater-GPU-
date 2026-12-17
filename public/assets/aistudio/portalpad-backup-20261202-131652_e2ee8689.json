@@ -1,0 +1,535 @@
+{
+    "version": 1,
+    "createdAtMs": 1796242612501,
+    "appVersion": "1.6-beta",
+    "values": {
+        "dock_config": {
+            "type": "string",
+            "boolValue": null,
+            "intValue": null,
+            "longValue": null,
+            "stringValue": "{\"items\":[{\"type\":\"com.portalpad.app.data.DockItem.Shortcut\",\"id\":\"sc_1793645541946_526821574\",\"label\":\"MovieBoxPro\",\"app\":{\"packageName\":\"com.movieboxpro.android\",\"componentName\":null,\"label\":\"MovieBoxPro\",\"shortcutUri\":null,\"freeform\":true}},{\"type\":\"com.portalpad.app.data.DockItem.Shortcut\",\"id\":\"sc_1793645541946_672438651\",\"label\":\"Nuvio\",\"app\":{\"packageName\":\"com.nuvio.app\",\"componentName\":null,\"label\":\"Nuvio\",\"shortcutUri\":null,\"freeform\":true}},{\"type\":\"com.portalpad.app.data.DockItem.Shortcut\",\"id\":\"sc_1793645541946_-7913088\",\"label\":\"YouTube\",\"app\":{\"packageName\":\"app.morphe.android.youtube\",\"componentName\":null,\"label\":\"YouTube\",\"shortcutUri\":null,\"freeform\":true}},{\"type\":\"com.portalpad.app.data.DockItem.Shortcut\",\"id\":\"sc_1793645541946_-898527731\",\"label\":\"Brave\",\"app\":{\"packageName\":\"com.brave.browser\",\"componentName\":null,\"label\":\"Brave\",\"shortcutUri\":null,\"freeform\":true}},{\"type\":\"com.portalpad.app.data.DockItem.Folder\",\"id\":\"folder_1793647150351\",\"label\":\"Apps\",\"contents\":[{\"type\":\"com.portalpad.app.data.DockItem.Shortcut\",\"id\":\"sc_1795396148992_220886876\",\"label\":\"Anker eufy\",\"app\":{\"packageName\":\"com.oceanwing.battery.cam\",\"componentName\":null,\"label\":\"Anker eufy\",\"shortcutUri\":null,\"freeform\":true}},{\"type\":\"com.portalpad.app.data.DockItem.Shortcut\",\"id\":\"sc_1793647376687_-2132585713\",\"label\":\"Amazon Shopping\",\"app\":{\"packageName\":\"com.amazon.mShop.android.shopping\",\"componentName\":null,\"label\":\"Amazon Shopping\",\"shortcutUri\":null,\"freeform\":true}},{\"type\":\"com.portalpad.app.data.DockItem.Shortcut\",\"id\":\"sc_1795803811023_1386163380\",\"label\":\"Android TV to Phone\",\"app\":{\"packageName\":\"com.aistudio.tvmirror.klhhzc\",\"componentName\":null,\"label\":\"Android TV to Phone\",\"shortcutUri\":null,\"freeform\":true}},{\"type\":\"com.portalpad.app.data.DockItem.Shortcut\",\"id\":\"sc_1796165748424_1086639218\",\"label\":\"Facebook\",\"app\":{\"packageName\":\"org.chromium.webapk.afa609ca0525d939e_v2\",\"componentName\":null,\"label\":\"Facebook\",\"shortcutUri\":null,\"freeform\":true}},{\"type\":\"com.portalpad.app.data.DockItem.Shortcut\",\"id\":\"sc_1793647376687_-1547205420\",\"label\":\"Messenger Clone\",\"app\":{\"packageName\":\"com.facebook.orca.hush\",\"componentName\":null,\"label\":\"Messenger Clone\",\"shortcutUri\":null,\"freeform\":true}},{\"type\":\"com.portalpad.app.data.DockItem.Shortcut\",\"id\":\"sc_1795803730816_1779912238\",\"label\":\"eBay\",\"app\":{\"packageName\":\"com.ebay.mobile\",\"componentName\":null,\"label\":\"eBay\",\"shortcutUri\":null,\"freeform\":true}},{\"type\":\"com.portalpad.app.data.DockItem.Shortcut\",\"id\":\"sc_1793647376687_-909466251\",\"label\":\"Reddit\",\"app\":{\"packageName\":\"com.reddit.frontpage\",\"componentName\":null,\"label\":\"Reddit\",\"shortcutUri\":null,\"freeform\":true}},{\"type\":\"com.portalpad.app.data.DockItem.Shortcut\",\"id\":\"sc_1793647376687_-668832504\",\"label\":\"Yahoo Mail\",\"app\":{\"packageName\":\"com.yahoo.mobile.client.android.mail\",\"componentName\":null,\"label\":\"Yahoo Mail\",\"shortcutUri\":null,\"freeform\":true}}],\"color\":null,\"appearance\":\"AUTO\",\"presetKey\":null,\"symbol\":null,\"sort\":\"ALPHA\",\"sortAscending\":true,\"iconPackPackage\":null,\"iconPackDrawable\":null},{\"type\":\"com.portalpad.app.data.DockItem.Shortcut\",\"id\":\"sc_seed_com.android.settings\",\"label\":\"Settings\",\"app\":{\"packageName\":\"com.android.settings\",\"componentName\":null,\"label\":\"Settings\",\"shortcutUri\":null,\"freeform\":true}}],\"position\":\"BOTTOM\",\"autoHide\":true,\"iconSizeDp\":48,\"showLabels\":false,\"labelSizeSp\":14,\"scalePct\":100,\"maxVisibleItems\":8,\"dockWidthPct\":68,\"autoHideAfterSec\":3,\"topLevelSort\":\"NONE\",\"style\":{\"colorA\":3359261266,\"colorB\":4061797668,\"gradientType\":\"LINEAR\",\"cornerRadiusDp\":18,\"angleDeg\":0,\"midpointPct\":50,\"centerXPct\":50,\"centerYPct\":50,\"radiusPct\":50},\"clockTimeFormat\":\"AUTO\",\"clockDateFormat\":\"AUTO\",\"revealZoneHeightPx\":1,\"revealZoneWidthPct\":38,\"zoneHighlightColor\":1728038970,\"hideOnScroll\":true,\"showRecentAppsButton\":false}",
+            "floatValue": null
+        },
+        "access_mode": {
+            "type": "string",
+            "boolValue": null,
+            "intValue": null,
+            "longValue": null,
+            "stringValue": "shizuku",
+            "floatValue": null
+        },
+        "setup_wants_notif_access": {
+            "type": "string",
+            "boolValue": null,
+            "intValue": null,
+            "longValue": null,
+            "stringValue": "yes",
+            "floatValue": null
+        },
+        "setup_wants_voice_search": {
+            "type": "string",
+            "boolValue": null,
+            "intValue": null,
+            "longValue": null,
+            "stringValue": "yes",
+            "floatValue": null
+        },
+        "setup_wants_background": {
+            "type": "string",
+            "boolValue": null,
+            "intValue": null,
+            "longValue": null,
+            "stringValue": "yes",
+            "floatValue": null
+        },
+        "setup_wants_phone_state": {
+            "type": "string",
+            "boolValue": null,
+            "intValue": null,
+            "longValue": null,
+            "stringValue": "yes",
+            "floatValue": null
+        },
+        "setup_wants_accessibility": {
+            "type": "string",
+            "boolValue": null,
+            "intValue": null,
+            "longValue": null,
+            "stringValue": "yes",
+            "floatValue": null
+        },
+        "setup_mouse_answer": {
+            "type": "string",
+            "boolValue": null,
+            "intValue": null,
+            "longValue": null,
+            "stringValue": "yes",
+            "floatValue": null
+        },
+        "ext_mouse_enabled": {
+            "type": "boolean",
+            "boolValue": true,
+            "intValue": null,
+            "longValue": null,
+            "stringValue": null,
+            "floatValue": null
+        },
+        "service_user_stopped": {
+            "type": "boolean",
+            "boolValue": false,
+            "intValue": null,
+            "longValue": null,
+            "stringValue": null,
+            "floatValue": null
+        },
+        "auto_disable_after_min": {
+            "type": "int",
+            "boolValue": null,
+            "intValue": 30,
+            "longValue": null,
+            "stringValue": null,
+            "floatValue": null
+        },
+        "input_mode": {
+            "type": "string",
+            "boolValue": null,
+            "intValue": null,
+            "longValue": null,
+            "stringValue": "trackpad",
+            "floatValue": null
+        },
+        "last_mode_was_remote": {
+            "type": "boolean",
+            "boolValue": false,
+            "intValue": null,
+            "longValue": null,
+            "stringValue": null,
+            "floatValue": null
+        },
+        "last_foreground_app": {
+            "type": "string",
+            "boolValue": null,
+            "intValue": null,
+            "longValue": null,
+            "stringValue": "{\"packageName\":\"app.morphe.android.youtube\",\"componentName\":null,\"label\":\"YouTube\",\"shortcutUri\":null,\"freeform\":true}",
+            "floatValue": null
+        },
+        "capture_intro_shown": {
+            "type": "boolean",
+            "boolValue": true,
+            "intValue": null,
+            "longValue": null,
+            "stringValue": null,
+            "floatValue": null
+        },
+        "widget_overlay_nudge_seen": {
+            "type": "boolean",
+            "boolValue": true,
+            "intValue": null,
+            "longValue": null,
+            "stringValue": null,
+            "floatValue": null
+        },
+        "home_wallpaper_std": {
+            "type": "string",
+            "boolValue": null,
+            "intValue": null,
+            "longValue": null,
+            "stringValue": "obsidian_ruby_cosmos",
+            "floatValue": null
+        },
+        "custom_wallpaper_path": {
+            "type": "string",
+            "boolValue": null,
+            "intValue": null,
+            "longValue": null,
+            "stringValue": "/data/user/0/com.portalpad.app/files/wallpapers/custom.jpg",
+            "floatValue": null
+        },
+        "always_show_dock_on_wallpaper": {
+            "type": "boolean",
+            "boolValue": true,
+            "intValue": null,
+            "longValue": null,
+            "stringValue": null,
+            "floatValue": null
+        },
+        "top_bar_config": {
+            "type": "string",
+            "boolValue": null,
+            "intValue": null,
+            "longValue": null,
+            "stringValue": "{\"position\":\"CENTER\",\"widthPct\":30,\"sizePct\":60,\"autoHideAfterSec\":2,\"revealZoneHeightPx\":1,\"revealZoneWidthPct\":35,\"zoneHighlightColor\":1728038970,\"style\":{\"colorA\":3359261266,\"colorB\":4061797668,\"gradientType\":\"LINEAR\",\"cornerRadiusDp\":18,\"angleDeg\":0,\"midpointPct\":50,\"centerXPct\":50,\"centerYPct\":50,\"radiusPct\":50}}",
+            "floatValue": null
+        },
+        "vibration_ms": {
+            "type": "int",
+            "boolValue": null,
+            "intValue": 10,
+            "longValue": null,
+            "stringValue": null,
+            "floatValue": null
+        },
+        "media_autohide_cursor": {
+            "type": "boolean",
+            "boolValue": true,
+            "intValue": null,
+            "longValue": null,
+            "stringValue": null,
+            "floatValue": null
+        },
+        "media_autohide_cursor_sec": {
+            "type": "int",
+            "boolValue": null,
+            "intValue": 3,
+            "longValue": null,
+            "stringValue": null,
+            "floatValue": null
+        },
+        "backup_day": {
+            "type": "int",
+            "boolValue": null,
+            "intValue": 7,
+            "longValue": null,
+            "stringValue": null,
+            "floatValue": null
+        },
+        "backup_hour": {
+            "type": "int",
+            "boolValue": null,
+            "intValue": 3,
+            "longValue": null,
+            "stringValue": null,
+            "floatValue": null
+        },
+        "desktop_mode_enabled": {
+            "type": "boolean",
+            "boolValue": false,
+            "intValue": null,
+            "longValue": null,
+            "stringValue": null,
+            "floatValue": null
+        },
+        "last_session": {
+            "type": "string",
+            "boolValue": null,
+            "intValue": null,
+            "longValue": null,
+            "stringValue": "{\"windows\":[],\"savedAtMillis\":0,\"canvasWidth\":0,\"canvasHeight\":0}",
+            "floatValue": null
+        },
+        "sessions_by_width": {
+            "type": "string",
+            "boolValue": null,
+            "intValue": null,
+            "longValue": null,
+            "stringValue": "{\"byWidth\":{}}",
+            "floatValue": null
+        },
+        "home_wallpaper_uw": {
+            "type": "string",
+            "boolValue": null,
+            "intValue": null,
+            "longValue": null,
+            "stringValue": "custom",
+            "floatValue": null
+        },
+        "max_windows": {
+            "type": "int",
+            "boolValue": null,
+            "intValue": 3,
+            "longValue": null,
+            "stringValue": null,
+            "floatValue": null
+        },
+        "invert_scroll": {
+            "type": "boolean",
+            "boolValue": true,
+            "intValue": null,
+            "longValue": null,
+            "stringValue": null,
+            "floatValue": null
+        },
+        "scroll_speed": {
+            "type": "float",
+            "boolValue": null,
+            "intValue": null,
+            "longValue": null,
+            "stringValue": null,
+            "floatValue": 0.4
+        },
+        "ime_on_external": {
+            "type": "boolean",
+            "boolValue": false,
+            "intValue": null,
+            "longValue": null,
+            "stringValue": null,
+            "floatValue": null
+        },
+        "auto_open_relay_on_field": {
+            "type": "boolean",
+            "boolValue": false,
+            "intValue": null,
+            "longValue": null,
+            "stringValue": null,
+            "floatValue": null
+        },
+        "relay_opens_on_android_tab": {
+            "type": "boolean",
+            "boolValue": false,
+            "intValue": null,
+            "longValue": null,
+            "stringValue": null,
+            "floatValue": null
+        },
+        "portalpad_kb_on_display": {
+            "type": "boolean",
+            "boolValue": false,
+            "intValue": null,
+            "longValue": null,
+            "stringValue": null,
+            "floatValue": null
+        },
+        "portalpad_kb_floating": {
+            "type": "boolean",
+            "boolValue": false,
+            "intValue": null,
+            "longValue": null,
+            "stringValue": null,
+            "floatValue": null
+        },
+        "wheel_slots": {
+            "type": "string",
+            "boolValue": null,
+            "intValue": null,
+            "longValue": null,
+            "stringValue": "[{\"packageName\":\"com.movieboxpro.android\",\"componentName\":null,\"label\":\"MovieBoxPro\",\"shortcutUri\":null,\"freeform\":true},{\"packageName\":\"com.nuvio.app\",\"componentName\":null,\"label\":\"Nuvio\",\"shortcutUri\":null,\"freeform\":true},{\"packageName\":\"app.morphe.android.youtube\",\"componentName\":null,\"label\":\"YouTube\",\"shortcutUri\":null,\"freeform\":true},null,{\"packageName\":\"com.movieboxpro.android\",\"componentName\":null,\"label\":\"MovieBoxPro\",\"shortcutUri\":null,\"freeform\":true},{\"packageName\":\"com.nuvio.app\",\"componentName\":null,\"label\":\"Nuvio\",\"shortcutUri\":null,\"freeform\":true},{\"packageName\":\"app.morphe.android.youtube\",\"componentName\":null,\"label\":\"YouTube\",\"shortcutUri\":null,\"freeform\":true},null]",
+            "floatValue": null
+        },
+        "nav_button_order": {
+            "type": "string",
+            "boolValue": null,
+            "intValue": null,
+            "longValue": null,
+            "stringValue": "appdrawer,home,back,keyboard",
+            "floatValue": null
+        },
+        "tap_to_click": {
+            "type": "boolean",
+            "boolValue": true,
+            "intValue": null,
+            "longValue": null,
+            "stringValue": null,
+            "floatValue": null
+        },
+        "offer_restore_on_reconnect": {
+            "type": "boolean",
+            "boolValue": false,
+            "intValue": null,
+            "longValue": null,
+            "stringValue": null,
+            "floatValue": null
+        },
+        "finger_dots": {
+            "type": "boolean",
+            "boolValue": false,
+            "intValue": null,
+            "longValue": null,
+            "stringValue": null,
+            "floatValue": null
+        },
+        "screen_off_explained": {
+            "type": "boolean",
+            "boolValue": true,
+            "intValue": null,
+            "longValue": null,
+            "stringValue": null,
+            "floatValue": null
+        },
+        "dock_opens_freeform": {
+            "type": "boolean",
+            "boolValue": false,
+            "intValue": null,
+            "longValue": null,
+            "stringValue": null,
+            "floatValue": null
+        },
+        "mouse_hover": {
+            "type": "boolean",
+            "boolValue": true,
+            "intValue": null,
+            "longValue": null,
+            "stringValue": null,
+            "floatValue": null
+        },
+        "auto_after_move": {
+            "type": "boolean",
+            "boolValue": false,
+            "intValue": null,
+            "longValue": null,
+            "stringValue": null,
+            "floatValue": null
+        },
+        "logcat_consent_shown": {
+            "type": "boolean",
+            "boolValue": false,
+            "intValue": null,
+            "longValue": null,
+            "stringValue": null,
+            "floatValue": null
+        },
+        "ext_mouse_input_mode": {
+            "type": "int",
+            "boolValue": null,
+            "intValue": 0,
+            "longValue": null,
+            "stringValue": null,
+            "floatValue": null
+        },
+        "force_separate_display": {
+            "type": "boolean",
+            "boolValue": true,
+            "intValue": null,
+            "longValue": null,
+            "stringValue": null,
+            "floatValue": null
+        },
+        "auto_desktop_on_connect": {
+            "type": "boolean",
+            "boolValue": false,
+            "intValue": null,
+            "longValue": null,
+            "stringValue": null,
+            "floatValue": null
+        },
+        "mirror_keep_awake_mode": {
+            "type": "string",
+            "boolValue": null,
+            "intValue": null,
+            "longValue": null,
+            "stringValue": "dim_screen",
+            "floatValue": null
+        },
+        "gesture_swipe_up": {
+            "type": "string",
+            "boolValue": null,
+            "intValue": null,
+            "longValue": null,
+            "stringValue": "volume_up",
+            "floatValue": null
+        },
+        "gesture_swipe_down": {
+            "type": "string",
+            "boolValue": null,
+            "intValue": null,
+            "longValue": null,
+            "stringValue": "volume_down",
+            "floatValue": null
+        },
+        "gesture_swipe_left": {
+            "type": "string",
+            "boolValue": null,
+            "intValue": null,
+            "longValue": null,
+            "stringValue": "rewind",
+            "floatValue": null
+        },
+        "gesture_swipe_right": {
+            "type": "string",
+            "boolValue": null,
+            "intValue": null,
+            "longValue": null,
+            "stringValue": "seek_forward",
+            "floatValue": null
+        },
+        "remote_input_mode": {
+            "type": "int",
+            "boolValue": null,
+            "intValue": 2,
+            "longValue": null,
+            "stringValue": null,
+            "floatValue": null
+        },
+        "remote_gesture_preset": {
+            "type": "int",
+            "boolValue": null,
+            "intValue": 0,
+            "longValue": null,
+            "stringValue": null,
+            "floatValue": null
+        },
+        "widget_overlay_config": {
+            "type": "string",
+            "boolValue": null,
+            "intValue": null,
+            "longValue": null,
+            "stringValue": "{\"widgets\":[],\"background\":{\"colorA\":1494489638,\"colorB\":1930104342,\"gradientType\":\"RADIAL\",\"cornerRadiusDp\":0,\"angleDeg\":0,\"midpointPct\":50,\"centerXPct\":50,\"centerYPct\":50,\"radiusPct\":50}}",
+            "floatValue": null
+        },
+        "aspect_ratio": {
+            "type": "string",
+            "boolValue": null,
+            "intValue": null,
+            "longValue": null,
+            "stringValue": "AUTO",
+            "floatValue": null
+        },
+        "screen_size_pct": {
+            "type": "int",
+            "boolValue": null,
+            "intValue": 100,
+            "longValue": null,
+            "stringValue": null,
+            "floatValue": null
+        },
+        "side_mode_config": {
+            "type": "string",
+            "boolValue": null,
+            "intValue": null,
+            "longValue": null,
+            "stringValue": "{\"airMouse\":{\"enabled\":false,\"corner\":\"TR\",\"sizeTL\":60,\"sizeTC\":60,\"sizeTR\":60,\"sizeBL\":60,\"sizeBR\":60},\"trackpad\":{\"enabled\":false,\"corner\":\"TR\",\"sizeTL\":60,\"sizeTC\":60,\"sizeTR\":60,\"sizeBL\":60,\"sizeBR\":60},\"remote\":{\"enabled\":false,\"corner\":\"TR\",\"sizeTL\":60,\"sizeTC\":60,\"sizeTR\":60,\"sizeBL\":60,\"sizeBR\":60}}",
+            "floatValue": null
+        },
+        "color_tuning": {
+            "type": "string",
+            "boolValue": null,
+            "intValue": null,
+            "longValue": null,
+            "stringValue": "1.0004177,1.0,1.0,0.0,0.0,1.0,0.0,1.0,1.0,1.0,1.0,0.0,0.0,0.0",
+            "floatValue": null
+        },
+        "auto_open_main_on_display_connect": {
+            "type": "boolean",
+            "boolValue": true,
+            "intValue": null,
+            "longValue": null,
+            "stringValue": null,
+            "floatValue": null
+        },
+        "portalpad_kb_voice": {
+            "type": "boolean",
+            "boolValue": true,
+            "intValue": null,
+            "longValue": null,
+            "stringValue": null,
+            "floatValue": null
+        },
+        "widget_overlay_edit_hint_count": {
+            "type": "int",
+            "boolValue": null,
+            "intValue": 1,
+            "longValue": null,
+            "stringValue": null,
+            "floatValue": null
+        },
+        "theater_mode_config": {
+            "type": "string",
+            "boolValue": null,
+            "intValue": null,
+            "longValue": null,
+            "stringValue": "{\"featureEnabled\":true,\"active\":false,\"roomId\":\"red_carpet\",\"zoomPct\":40}",
+            "floatValue": null
+        }
+    }
+}

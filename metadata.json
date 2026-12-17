@@ -1,0 +1,8 @@
+{
+  "name": "PortalPad Ultra (Theater, Per App, GPU) ",
+  "description": "Fork of PortalPad",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

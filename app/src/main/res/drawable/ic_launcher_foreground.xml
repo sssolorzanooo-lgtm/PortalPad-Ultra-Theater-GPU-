@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- PortalPad icon — portal-on-pad concept.
+         Adaptive icon safe zone is roughly the center 66x66 region of the
+         108x108 viewport (y ≈ 21–87, x ≈ 21–87). All key elements must live
+         inside that zone to avoid being clipped by launcher icon masks
+         (squircle, circle, teardrop, etc).
+         Previous version placed the portal too high (top at y=17), getting
+         clipped on round launchers. This revision centers the portal at
+         y=40 and the pad at y=72, with everything in the safe zone. -->
+
+    <!-- Touch pad — rounded rectangle base. Vertical span 60..84, inside the
+         safe zone with margin. Subtle gradient gives it a "device surface" feel. -->
+    <path android:pathData="M30,60 L78,60 A7,7 0 0 1 85,67 L85,77 A7,7 0 0 1 78,84 L30,84 A7,7 0 0 1 23,77 L23,67 A7,7 0 0 1 30,60 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="54" android:startY="60"
+                android:endX="54" android:endY="84"
+                android:startColor="#282832"
+                android:endColor="#16161B" />
+        </aapt:attr>
+    </path>
+    <!-- Pad highlight stroke for definition -->
+    <path
+        android:pathData="M30,60 L78,60 A7,7 0 0 1 85,67 L85,77 A7,7 0 0 1 78,84 L30,84 A7,7 0 0 1 23,77 L23,67 A7,7 0 0 1 30,60 Z"
+        android:strokeColor="#991B1B"
+        android:strokeWidth="1.2"
+        android:fillColor="#00000000" />
+
+    <!-- Touch dot — bright crimson-coral on the pad surface -->
+    <path
+        android:pathData="M54,72 m -3,0 a 3,3 0 1,0 6,0 a 3,3 0 1,0 -6,0"
+        android:fillColor="#F87171" />
+    <!-- Subtle ripple around touch dot -->
+    <path
+        android:pathData="M54,72 m -6,0 a 6,6 0 1,0 12,0 a 6,6 0 1,0 -12,0"
+        android:strokeColor="#EF4444"
+        android:strokeWidth="0.7"
+        android:strokeAlpha="0.55"
+        android:fillColor="#00000000" />
+
+    <!-- Portal — main visual focus, centered at y=40 inside the safe zone. -->
+    <!-- Outer crimson halo -->
+    <path android:pathData="M54,40 m -23,0 a 23,16 0 1,0 46,0 a 23,16 0 1,0 -46,0">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="54" android:centerY="40"
+                android:gradientRadius="23"
+                android:startColor="#40DC2626"
+                android:endColor="#00DC2626" />
+        </aapt:attr>
+    </path>
+    <!-- Portal interior — deep crimson-to-obsidian gradient "depth through portal" -->
+    <path android:pathData="M54,40 m -18,0 a 18,12 0 1,0 36,0 a 18,12 0 1,0 -36,0">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="54" android:centerY="40"
+                android:gradientRadius="18"
+                android:startColor="#DC2626"
+                android:endColor="#0E0E12" />
+        </aapt:attr>
+    </path>
+    <!-- Portal ring — vivid crimson outer rim -->
+    <path
+        android:pathData="M54,40 m -18,0 a 18,12 0 1,0 36,0 a 18,12 0 1,0 -36,0"
+        android:strokeColor="#EF4444"
+        android:strokeWidth="2.2"
+        android:fillColor="#00000000" />
+    <!-- Inner secondary ring for depth -->
+    <path
+        android:pathData="M54,40 m -13,0 a 13,8.5 0 1,0 26,0 a 13,8.5 0 1,0 -26,0"
+        android:strokeColor="#FCA5A5"
+        android:strokeWidth="0.7"
+        android:strokeAlpha="0.65"
+        android:fillColor="#00000000" />
+
+    <!-- Connection beam — bright crimson line from touch dot up into the portal -->
+    <path
+        android:pathData="M54,69 L54,49"
+        android:strokeColor="#F87171"
+        android:strokeWidth="1.4"
+        android:strokeLineCap="round"
+        android:strokeAlpha="0.8"
+        android:fillColor="#00000000" />
+
+</vector>

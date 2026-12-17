@@ -1,0 +1,188 @@
+1. How Input-Only Works
+In Standard mode, PortalPad wraps the physical external display inside a trusted VirtualDisplay (AirGlassesSession), mirrors the VD onto the physical monitor, launches WallpaperActivity as a desktop backdrop, and draws dock/top-bar/widget overlays.
+In Input-Only mode (PortalPadApp.inputOnlyMode = true), PortalPad skips creating any VirtualDisplay, skips WallpaperActivity, and dismisses all dock/top-bar/mirror chrome (refreshExternalDisplay in app/src/main/java/com/portalpad/app/service/PortalPadForegroundService.kt). Instead, it targets the native physical external display directly (usingVd = false, displayId = external.displayId) using a two-tier pointer architecture:
+Tier 1 — Native OS VirtualMouse (Preferred, Android 14+ / API 34+)
+Inside the privileged Shizuku/Root process (ShellUserService), ensureVirtualMouse(displayId) uses android.companion.virtual.VirtualDeviceManager + VirtualMouseConfig (with setAssociatedDisplayId(displayId)) to create a real OS virtual mouse bound directly to Pixel Desktop's physical display.
+Touchpad/Air-Mouse relative deltas, clicks, drags, and wheel scrolls go through VirtualMouse.sendRelativeEvent / sendButtonEvent / sendScrollEvent, moving Pixel Desktop's native system pointer with zero custom overlay needed.
+Tier 2 — Minimal CursorOverlay Fallback (If VirtualMouse creation fails/unavailable)
+If ensureVirtualMouse(extId) returns false, syncInputOnlyPointerAndCursor() attaches CursorOverlay directly to the physical external Display (usingVd = false), prioritizing TYPE_ACCESSIBILITY_OVERLAY (2032) over TYPE_APPLICATION_OVERLAY (2038) so the cursor renders above Pixel Desktop's bottom taskbar and on-screen keyboard.
+Input routing (InputInjector.shouldUseA11yRouting) falls back to PortalPadAccessibilityService gestures/taps on untrusted physical displays when Tier 1 is inactive.
+10-Minute Unexpected Disconnect Reconnect Flow
+Normal exit (Stop Service or toggling off) clears Input-Only cleanly (inputOnlyDisconnectedAtMs = 0L).
+An unexpected cable/display disconnect (onDisplayRemoved while Input-Only was active) records INPUT_ONLY_DISCONNECTED_AT_MS, reverts inputOnlyMode to false, and, if an external display reconnects within 10 minutes (INPUT_ONLY_RECONNECT_WINDOW_MS), holds VD creation and shows a synchronized chooser ("Input Only" vs "PortalPad") on both the phone (ReconnectModeDialog) and external monitor (ReconnectModeOverlay) with a 30-second countdown that auto-starts Standard PortalPad if untouched.
+2. What Was Done to Make It Work
+A. Why Pixel Desktop Needed Tier 1 + Tier 2 Cursor Fixes
+Native VirtualMouse via Binder.clearCallingIdentity() (ShellUserService.kt):
+Calling VirtualDeviceManager.createVirtualDevice(...) from an unprivileged app fails on most devices, and naive injectInputEvent on an unwrapped physical display is blocked or ignored by Pixel Desktop.
+ShellUserService.ensureVirtualMouse() clears the binder calling identity (Binder.clearCallingIdentity()) and tries context candidates in order (createContextForCallingUid, createPackageContext("com.android.shell", ...), system context, local context) to create a VirtualDevice + VirtualMouse bound to displayId.
+InputInjector coalesces high-frequency touchpad/air-mouse deltas under relMoveLock on a single injectExecutor thread (scheduleVirtualMouseMove / flushPendingRelMoveLocked) and flushes pending deltas right before button presses/drags/scrolls (computeMouseWheelNotches converts pixel drag to discrete wheel notches: pixelsPerNotch = 36f, minNotch = 0.08f).
+Keeping Tier 2 Cursor Above Pixel Taskbar & PortalPad Keyboard (OverlayHost.kt, PortalPadForegroundService.kt, ExternalKeyboardProbe.kt):
+TYPE_APPLICATION_OVERLAY (2038) draws under Pixel Desktop's system taskbar/navigation bars and under sibling 2038 overlays opened later.
+OverlayHost.forDisplay() requests TYPE_ACCESSIBILITY_OVERLAY (2032) via PortalPadAccessibilityService.
+Because 2032 window tokens can fail momentarily right after display attach, recreateCursorOnTop() bridges temporarily with 2038 (if Settings.canDrawOverlays is true) and launches scheduleCursor2032Upgrade() (retries every 450ms up to 6 attempts) plus onAccessibilityConnected() to live-upgrade the cursor back to 2032.
+ExternalKeyboardProbe.kt calls PortalPadForegroundService.isCursorLockedTo2038() so the on-display keyboard matches the cursor's window layer (force2038) and triggers raiseCursor() / raiseCursorFast() so the cursor always stays on top of the keyboard.
+Eliminating the Lingering Blank/Black WallpaperActivity Window (WallpaperActivity.kt, PortalPadForegroundService.kt):
+On Pixel Desktop, WallpaperActivity stayed alive as an empty/black window that auto-restarted (onBackdropDestroyedUnexpectedly()) even when manually closed or cleared via "Close all tasks".
+Fixed by adding WallpaperActivity.canRunBackdrop(onDefaultDisplay, inputOnlyMode, reconnectPromptActive), self-finishing with intentionalFinish = true in onCreate/onResume, guarding onDestroy() against respawning during Input-Only/reconnect prompts, adding closeAnyBackdropTasksOnExternalDisplays(app) + WallpaperActivity.finishIfShowing(), and gating ensureBackdrop(), showWallpaper(), goHomeWallpaper(), launchAutoStart(), refocusGlasses(), and onDisplayAdded flap recovery.
+3. Visuals, Buttons & UI Added
+Visual / Control	Location & testTag	Exact Design & Behavior
+Pre-launch Touchpad Modes Button	SettingsScreen.kt (Start screen action row, testTag = "start_launch_trackpad_button")	Shown when !serviceRunning (replaces disabled Launch Trackpad). 56.dp height, RoundedCornerShape(18.dp), 1.5.dp border + vertical gradient fill comparable to Start Service: Standard uses #3366AD → #244D87 with #5A95E8 border; Input-Only uses #1F8299 → #165F73 with PhoneTeal border. Bold PhoneOnSurface "Touchpad Modes" + subtitle "(Standard • tap to switch)" or "(Input-Only • tap to switch)". Once running, changes to the dynamic Launch button (Launch trackpad / Launch air mouse / Launch remote).
+Pre-launch Mode Chooser Dialog	SettingsScreen.kt (showPreLaunchModeDialog)	M3 AlertDialog titled "Launch Mode" with two radio cards (mode_option_standard, mode_option_input_only) and "Start Service" / "Start Input-Only" action (prelaunch_start_service_button).
+Controls Tab Pre-Start Toggle	SettingsScreen.kt (testTag = "input_only_mode_toggle")	ToggleRowWithDesc shown when !serviceRunning: "Input-only mode (Pixel Desktop / DeX)".
+Overlay Permission Warning Banner	TrackpadActivity.kt (testTag = "input_only_overlay_needed_banner")	errorContainer Surface with Icons.Rounded.WarningAmber (input_only_overlay_needed_label / "Grant"), opens Settings.ACTION_MANAGE_OVERLAY_PERMISSION when Tier 2 needs SYSTEM_ALERT_WINDOW.
+Accessibility Layer Tip Banner	TrackpadActivity.kt (testTag = "input_only_a11y_tip_banner")	secondaryContainer Surface (input_only_a11y_layer_tip_label / "Enable"), opens Settings.ACTION_ACCESSIBILITY_SETTINGS when Tier 2 cursor is locked to 2038 so enabling Accessibility upgrades it to 2032 above the Pixel taskbar.
+Phone Reconnect Chooser Dialog	ui/common/ReconnectModeDialog.kt (testTag = "phone_reconnect_mode_dialog")	Synced M3 AlertDialog hosted in MainActivity.kt with Input Only (phone_reconnect_input_only_button, PhoneTeal, Icons.Rounded.TouchApp), PortalPad (phone_reconnect_portalpad_button, PhonePrimaryBright, Icons.Rounded.DesktopWindows), LinearProgressIndicator, and "Starting PortalPad in %1$ds…".
+External Monitor Reconnect Overlay	presentation/ReconnectModeOverlay.kt (testTags external_reconnect_input_only_button, external_reconnect_portalpad_button)	2032 -> 2038 dim-behind (0.55f) overlay card (widthIn(max = 560.dp)) attached on the physical external display, synced 1:1 with PortalPadApp.reconnectModePrompt.
+4. Exact Dependencies, Gradle & Manifest Setup
+gradle/libs.versions.toml & app/build.gradle.kts
+Minimum configuration (minSdk = 30, compileSdk = 36, targetSdk = 36, JavaVersion.VERSION_17):
+Kotlin
+// app/build.gradle.kts
+android {
+    buildFeatures {
+        compose = true
+        aidl = true // Required for IShellService.aidl (VirtualMouse IPC)
+    }
+}
+
+dependencies {
+    implementation(platform(libs.androidx.compose.bom)) // 2024.09.00
+    implementation(libs.androidx.activity.compose)      // 1.10.1
+    implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.compose.material.icons.core)
+    implementation(libs.androidx.compose.material.icons.extended)
+    implementation(libs.androidx.compose.ui)
+    implementation(libs.androidx.core.ktx)            // 1.18.0
+    implementation(libs.androidx.datastore.preferences) // 1.1.7
+    implementation(libs.androidx.lifecycle.runtime.compose) // 2.8.7
+    implementation(libs.androidx.lifecycle.runtime.ktx)     // 2.8.7
+    implementation(libs.kotlinx.coroutines.android)   // 1.10.2
+    implementation(libs.kotlinx.coroutines.core)      // 1.10.2
+
+    // Privileged shell / Shizuku / Root backend (needed for VirtualMouse & display ops)
+    implementation("dev.rikka.shizuku:api:13.1.5")
+    implementation("dev.rikka.shizuku:provider:13.1.5")
+    implementation("com.github.topjohnwu.libsu:core:5.2.2")
+    implementation("com.github.topjohnwu.libsu:service:5.2.2")
+}
+app/src/main/AndroidManifest.xml
+Permissions:
+android.permission.FOREGROUND_SERVICE
+android.permission.FOREGROUND_SERVICE_SPECIAL_USE
+android.permission.SYSTEM_ALERT_WINDOW (Tier 2 2038 bridge/fallback)
+android.permission.INJECT_EVENTS (protected; granted via Shizuku/Root)
+android.permission.SYSTEM_APPLICATION_OVERLAY (optional exemption from HIDE_NON_SYSTEM_OVERLAY_WINDOWS on API 31+)
+android.permission.MANAGE_ACTIVITY_TASKS (closing backdrop tasks on external displays)
+android.permission.WRITE_SECURE_SETTINGS
+Package visibility: <queries><package android:name="moe.shizuku.privileged.api" /></queries>
+Services & Providers:
+PortalPadForegroundService (android:foregroundServiceType="specialUse")
+PortalPadAccessibilityService (android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE", enables TYPE_ACCESSIBILITY_OVERLAY (2032) + Tier 2 fallback gestures)
+rikka.shizuku.ShizukuProvider (android:permission="android.permission.INTERACT_ACROSS_USERS_FULL")
+RootShellService (libsu, optional root parity)
+app/src/main/res/values/strings.xml
+Xml
+<string name="input_only_overlay_needed_label">Allow Draw Over Other Apps to show fallback cursor</string>
+<string name="input_only_overlay_needed_action">Grant</string>
+<string name="input_only_a11y_layer_tip_label">Enable Accessibility so cursor draws over taskbar</string>
+<string name="input_only_a11y_layer_tip_action">Enable</string>
+
+<string name="reconnect_mode_title">External display reconnected</string>
+<string name="reconnect_mode_subtitle">You recently used Input-Only mode. Choose how to continue:</string>
+<string name="reconnect_mode_input_only">Input Only</string>
+<string name="reconnect_mode_input_only_desc">Control native desktop directly</string>
+<string name="reconnect_mode_portalpad">PortalPad</string>
+<string name="reconnect_mode_portalpad_desc">Open full PortalPad display</string>
+<string name="reconnect_mode_countdown">Starting PortalPad in %1$ds…</string>
+5. Exact Components & Core Code to Recreate It
+1. Persistence Keys (data/PreferencesRepository.kt)
+Kotlin
+val INPUT_ONLY_MODE = booleanPreferencesKey("input_only_mode")
+val INPUT_ONLY_DISCONNECTED_AT_MS = longPreferencesKey("input_only_disconnected_at_ms")
+2. App-Level State & 10-Minute Reconnect Coordinator (PortalPadApp.kt)
+Holds reactive state shared across the Service, Phone Dialog, External Overlay, and Trackpad:
+_inputOnlyMode / setInputOnlyMode(enabled) (syncs injector.inputOnlyMode + DataStore)
+_inputOnlyOverlayPermissionNeeded, _inputOnlyA11yTipNeeded
+ReconnectPromptState(displayId, remainingSeconds = 30, totalSeconds = 30) + _reconnectModePrompt
+INPUT_ONLY_RECONNECT_WINDOW_MS = 10L * 60L * 1000L, RECONNECT_PROMPT_TIMEOUT_SEC = 30
+recordInputOnlyUnexpectedDisconnect(), clearInputOnlyUnexpectedDisconnect(), shouldOfferInputOnlyReconnectPrompt():
+Kotlin
+internal fun shouldOfferInputOnlyReconnectPrompt(
+    inputOnlyModeCurrentlyEnabled: Boolean,
+    disconnectedAtMs: Long,
+    nowMs: Long,
+): Boolean {
+    if (inputOnlyModeCurrentlyEnabled || disconnectedAtMs <= 0L) return false
+    val elapsed = nowMs - disconnectedAtMs
+    return elapsed in 0L..INPUT_ONLY_RECONNECT_WINDOW_MS
+}
+showReconnectModePrompt(displayId, onResolved) runs a 1-second coroutine loop on Dispatchers.Main that auto-resolves with useInputOnly = false (Standard PortalPad) when countdown hits 0; resolveReconnectPrompt(useInputOnly) clears the disconnect timestamp, dismisses ReconnectModeOverlay, sets setInputOnlyMode(useInputOnly), and invokes applyReconnectChoice(useInputOnly) in the foreground service.
+3. AIDL Contract (aidl/com/portalpad/app/service/IShellService.aidl)
+Aidl
+boolean ensureVirtualMouse(int displayId);
+void releaseVirtualMouse();
+boolean isVirtualMouseActive(int displayId);
+boolean virtualMouseMove(int displayId, float dx, float dy);
+boolean virtualMouseButton(int displayId, int button, boolean down);
+boolean virtualMouseScroll(int displayId, float vScroll, float hScroll);
+4. Privileged VirtualMouse Engine (service/ShellUserService.kt)
+Runs inside Shizuku/Root process. Uses reflection on hidden/system-privileged Android 14+ APIs under Binder.clearCallingIdentity():
+Kotlin
+// 1. Obtain privileged context candidates (callingUid ctx, com.android.shell, sysCtx, context)
+// 2. Get "virtualdevice" system service -> VirtualDeviceParams.Builder().setName(...).build()
+// 3. vdm.createVirtualDevice(0, params)
+// 4. VirtualMouseConfig.Builder()
+//      .setInputDeviceName("PortalPad Virtual Mouse")
+//      .setAssociatedDisplayId(displayId)
+//      .build() -> vd.createVirtualMouse(cfg)
+// 5. Send events via VirtualMouseRelativeEvent, VirtualMouseButtonEvent, VirtualMouseScrollEvent
+(Important: Always wrap in try { ... } finally { Binder.restoreCallingIdentity(id) } and fall back gracefully to return false if SDK_INT < 34 or OEM blocks createVirtualDevice so Tier 2 takes over automatically.)
+5. Coalesced Motion, Button, Scroll & Routing (service/InputInjector.kt)
+Delta Coalescing (prevents Binder IPC backlog during fast trackpad swipes):
+Kotlin
+private fun scheduleVirtualMouseMove(dx: Float, dy: Float) {
+    if (dx == 0f && dy == 0f) return
+    synchronized(relMoveLock) { pendingRelMoveDx += dx; pendingRelMoveDy += dy }
+    if (relMoveDrainScheduled.compareAndSet(false, true)) {
+        injectExecutor.execute {
+            relMoveDrainScheduled.set(false)
+            val targetDisp = displayId
+            val be = PortalPadApp.instance.activeBoundBackend?.takeIf { it.isReady } ?: return@execute
+            if (!isInputOnlyNativePointerActive()) return@execute
+            flushPendingRelMoveLocked(be, targetDisp)
+        }
+    }
+}
+Tier 2 A11y Routing Decision:
+Kotlin
+internal fun shouldUseA11yRouting(
+    displayId: Int,
+    usingVd: Boolean,
+    mirrorTargetDisplayZero: Boolean,
+    backendReady: Boolean,
+    inputOnlyMode: Boolean,
+    a11yAvailable: Boolean,
+    inputOnlyNativePointerActive: Boolean = false,
+): Boolean {
+    if (!a11yAvailable || displayId == 0) return false
+    if (inputOnlyMode && inputOnlyNativePointerActive && backendReady) return false
+    if (mirrorTargetDisplayZero && backendReady) return false
+    return !usingVd || !backendReady
+}
+6. Z-Order Overlay Host & Stationary Cursor (presentation/OverlayHost.kt, CursorOverlay.kt, ExternalKeyboardProbe.kt)
+OverlayHost.forDisplay(display, serviceContext, force2038): uses PortalPadAccessibilityService.instance + createWindowContext(2032, null) when possible, falling back to serviceContext.createDisplayContext(display).createWindowContext(TYPE_APPLICATION_OVERLAY, null).
+CursorOverlay: stationary MATCH_PARENT window (FLAG_NOT_FOCUSABLE or FLAG_NOT_TOUCHABLE or FLAG_LAYOUT_NO_LIMITS or FLAG_LAYOUT_IN_SCREEN, softInputMode = SOFT_INPUT_ADJUST_PAN) driven by Choreographer vsync so moving the cursor never triggers updateViewLayout.
+ExternalKeyboardProbe: checks PortalPadForegroundService.isCursorLockedTo2038() when opening on the external display so it never sits in 2032 while the cursor is stuck in 2038, then calls raiseCursor().
+7. Service Reconciliation, 2032 Upgrade & Backdrop Guard (service/PortalPadForegroundService.kt, WallpaperActivity.kt)
+Key methods to port in your Service:
+refreshExternalDisplay(trigger, force):
+Hold if app.reconnectModePrompt.value != null && !trigger.startsWith("reconnect-choice-").
+If app.isInputOnlyMode(): tear down VD/mirror/dock/top-bar/backdrop (closeAnyBackdropTasksOnExternalDisplays), set usingVd = false, displayId = external.displayId, and call syncInputOnlyPointerAndCursor(app, external).
+If !app.isInputOnlyMode() and external != null && app.externalDisplayId.value == null && app.shouldOfferInputOnlyReconnectPrompt(): hold VD creation, dismiss Pixel guard/backdrop, open ReconnectModeOverlay.show(this, external) + app.showReconnectModePrompt(external.displayId) { applyReconnectChoice(it) }.
+syncInputOnlyPointerAndCursor() -> tries backend.ensureVirtualMouse(extId) off-main-thread; if true, hides CursorOverlay and sends a (+1, 0) / (-1, 0) wake nudge; if false, calls recreateCursorOnTop(external) + scheduleCursor2032Upgrade().
+onDisplayRemoved() -> if app.isInputOnlyMode() and an external display dropped unexpectedly, call app.recordInputOnlyUnexpectedDisconnect(), revert app.setInputOnlyMode(false), and cancel any active reconnect prompt if unplugged mid-choice.
+WallpaperActivity -> enforce canRunBackdrop(onDefaultDisplay, inputOnlyMode, reconnectPromptActive) in onCreate(), onResume(), and onDestroy() before calling onBackdropDestroyedUnexpectedly().
+8. UI Surfaces (SettingsScreen.kt, MainActivity.kt, TrackpadActivity.kt, ReconnectModeDialog.kt, ReconnectModeOverlay.kt)
+Render ReconnectModeDialog in MainActivity.kt whenever app.reconnectModePrompt.collectAsState() is non-null.
+Render ReconnectModeOverlay on the physical Display via OverlayHost (2032 with 2038 fallback), collecting app.reconnectModePrompt so tapping either the phone or monitor resolves both simultaneously.
+Expose pre-launch "Touchpad Modes" button + "Launch Mode" dialog + Controls tab toggle when !serviceRunning, and show the two actionable setup banners in TrackpadActivity when Tier 2 needs overlay or accessibility permission.

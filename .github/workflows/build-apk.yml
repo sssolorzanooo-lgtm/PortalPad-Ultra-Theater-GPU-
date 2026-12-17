@@ -1,0 +1,135 @@
+
+name: Build PortalPad Ultra APK
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      # 1. Checkout repository
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # 2. Set up Java 21
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      # 3. Free runner disk space before installing large Android SDK/NDK packages
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup || true
+          df -h
+
+      # 4. Set up Android SDK
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+
+      # 5. Accept Android SDK licenses
+      - name: Accept Android SDK licenses
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+
+      # 6. Install required Android SDK, NDK and CMake with retries and clean fallback
+      - name: Install Android SDK, NDK and CMake
+        run: |
+          set -eu
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [ -d "$SDK_ROOT/ndk" ]; then
+            find "$SDK_ROOT/ndk" -mindepth 1 -maxdepth 1 ! -name '28.2.13676358' -exec rm -rf {} + || true
+          fi
+
+          install_pkg() {
+            pkg="$1"
+            for attempt in 1 2 3; do
+              rm -rf "$SDK_ROOT/.temp" "$SDK_ROOT/.downloadIntermediates"
+              if printf 'y\n%.0s' $(seq 1 20) | sdkmanager "$pkg"; then
+                return 0
+              fi
+              echo "Attempt $attempt failed for $pkg; cleaning temp cache and retrying..."
+              sleep $((attempt * 5))
+            done
+            return 1
+          }
+
+          install_pkg "platforms;android-36.1"
+          install_pkg "build-tools;36.0.0"
+          install_pkg "cmake;3.22.1"
+
+          if [ ! -d "$SDK_ROOT/ndk/28.2.13676358" ]; then
+            if ! install_pkg "ndk;28.2.13676358"; then
+              echo "sdkmanager failed to unpack NDK 28.2.13676358; downloading android-ndk-r28c-linux.zip directly..."
+              rm -rf "$SDK_ROOT/.temp" "$SDK_ROOT/.downloadIntermediates" "$SDK_ROOT/ndk/28.2.13676358"
+              TMP_NDK_DIR="$(mktemp -d)"
+              curl -fL --retry 5 --retry-delay 5 --retry-all-errors \
+                -o "$TMP_NDK_DIR/ndk.zip" \
+                "https://dl.google.com/android/repository/android-ndk-r28c-linux.zip"
+              unzip -q "$TMP_NDK_DIR/ndk.zip" -d "$TMP_NDK_DIR/extracted"
+              mkdir -p "$SDK_ROOT/ndk"
+              mv "$TMP_NDK_DIR/extracted/android-ndk-r28c" "$SDK_ROOT/ndk/28.2.13676358"
+              rm -rf "$TMP_NDK_DIR"
+            fi
+          fi
+          df -h
+
+      # 6. Set up Gradle
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+
+      # 7. Prepare signing key and environment
+      - name: Prepare build environment
+        run: |
+          if [ -f debug.keystore.base64 ] && [ ! -f debug.keystore ]; then
+            base64 -d debug.keystore.base64 > debug.keystore
+          fi
+
+          if [ ! -f debug.keystore ]; then
+            keytool -genkeypair \
+              -v \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
+          if [ -f .env.example ] && [ ! -f .env ]; then
+            cp .env.example .env
+          fi
+
+      # 8. Build APK
+      - name: Build PortalPad Ultra Debug APK
+        run: |
+          gradle :app:assembleDebug \
+            --no-daemon \
+            --console=plain \
+            --stacktrace
+
+      # 9. Upload APK
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PortalPad-Ultra-APK
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
