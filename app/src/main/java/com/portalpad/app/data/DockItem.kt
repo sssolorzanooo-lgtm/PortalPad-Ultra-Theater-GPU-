@@ -402,7 +402,7 @@ data class RightBarConfig(
     /** Vertical placement: TOP / CENTER / BOTTOM along the right edge. */
     val position: RightBarPosition = RightBarPosition.CENTER,
     /** Bar height as a percent of the display height (30–100), floored to intrinsic control height. */
-    val heightPct: Int = 30,
+    val heightPct: Int = 38,
     /** Uniform size scale for the whole bar as a percent (60–160). */
     val sizePct: Int = 60,
     /** Auto-hide the bar after this many seconds of no interaction. 0 = always visible. Default 2s. */

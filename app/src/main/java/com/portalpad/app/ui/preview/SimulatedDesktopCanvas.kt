@@ -121,6 +121,10 @@ import com.portalpad.app.ui.common.toComposeBrush
 import com.portalpad.app.ui.dock.AppIcon
 import com.portalpad.app.ui.dock.FolderIcon
 import com.portalpad.app.ui.dock.computeDockChromeMetrics
+import com.portalpad.app.ui.theme.PhoneAccent
+import com.portalpad.app.ui.theme.PhonePrimary
+import com.portalpad.app.ui.theme.PhonePrimaryBright
+import com.portalpad.app.ui.theme.PhonePrimaryDim
 import com.portalpad.app.ui.trackpad.SideModeCornerGlyph
 import com.portalpad.app.ui.trackpad.SideModeFullscreenGlyph
 import kotlinx.coroutines.Dispatchers
@@ -591,8 +595,10 @@ private fun SimulatedRightBarStrip(
     val scale = TOPBAR_TO_DOCK_RATIO * (config.sizePct.coerceIn(60, 160) / 100f)
     val brush = remember(config.style) { toComposeBrush(config.style) }
     val shape = RoundedCornerShape((config.style.cornerRadiusDp * scale).dp)
-    val heightFrac = (config.heightPct.coerceIn(30, 100) / 100f).coerceAtMost(0.92f)
-    val accentActive = Color(0xFF38BDF8)
+    val heightFrac = (config.heightPct.coerceIn(30, 100) / 100f).coerceIn(0.36f, 0.92f)
+    val accentActive = PhoneAccent
+    val accentBright = PhonePrimaryBright
+    val accentFill = PhonePrimary.copy(alpha = 0.22f)
     val tileInactive = Color.White.copy(alpha = 0.72f)
 
     Column(
@@ -601,13 +607,13 @@ private fun SimulatedRightBarStrip(
             .fillMaxHeight(heightFrac)
             .clip(shape)
             .background(brush)
-            .border((1f * scale).dp, Color.White.copy(alpha = 0.16f), shape)
-            .padding(horizontal = (10f * scale).dp, vertical = (10f * scale).dp),
+            .border((1f * scale).dp, PhonePrimaryDim.copy(alpha = 0.7f), shape)
+            .padding(horizontal = (10f * scale).dp, vertical = (13f * scale).dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(bottom = (6f * scale).dp),
+            modifier = Modifier.fillMaxWidth().padding(bottom = (8f * scale).dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -620,7 +626,7 @@ private fun SimulatedRightBarStrip(
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape((6f * scale).dp))
-                    .background(if (activeCorner != null || zoomPct < 100) accentActive.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.1f))
+                    .background(if (activeCorner != null || zoomPct < 100) accentFill else Color.White.copy(alpha = 0.1f))
                     .border(
                         width = (1f * scale).dp,
                         color = if (activeCorner != null || zoomPct < 100) accentActive else Color.White.copy(alpha = 0.2f),
@@ -630,7 +636,7 @@ private fun SimulatedRightBarStrip(
             ) {
                 Text(
                     text = "$zoomPct%",
-                    color = if (activeCorner != null || zoomPct < 100) accentActive else Color.White,
+                    color = if (activeCorner != null || zoomPct < 100) accentBright else Color.White,
                     fontSize = (10f * scale).sp,
                     fontWeight = FontWeight.Bold,
                 )
@@ -643,20 +649,20 @@ private fun SimulatedRightBarStrip(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape((8f * scale).dp))
-                .background(if (fullSelected) accentActive.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.08f))
+                .background(if (fullSelected) accentFill else Color.White.copy(alpha = 0.08f))
                 .border(
                     width = (1f * scale).dp,
-                    color = if (fullSelected) accentActive else Color.White.copy(alpha = 0.18f),
+                    color = if (fullSelected) accentBright else Color.White.copy(alpha = 0.18f),
                     shape = RoundedCornerShape((8f * scale).dp),
                 )
-                .padding(horizontal = (8f * scale).dp, vertical = (5f * scale).dp),
+                .padding(horizontal = (8f * scale).dp, vertical = (7.5f * scale).dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
         ) {
             SideModeFullscreenGlyph(
                 selected = fullSelected,
-                activeColor = accentActive,
-                modifier = Modifier.size((24f * scale).dp, (16f * scale).dp),
+                activeColor = accentBright,
+                modifier = Modifier.size((24f * scale).dp, (18f * scale).dp),
             )
             Spacer(Modifier.width((6f * scale).dp))
             Text(
@@ -667,7 +673,7 @@ private fun SimulatedRightBarStrip(
             )
         }
 
-        Spacer(Modifier.height((5f * scale).dp))
+        Spacer(Modifier.height((7f * scale).dp))
 
         val rows = listOf(
             SideCorner.TL to SideCorner.TR,
@@ -676,7 +682,7 @@ private fun SimulatedRightBarStrip(
         )
         Column(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy((5f * scale).dp),
+            verticalArrangement = Arrangement.spacedBy((7.5f * scale).dp),
         ) {
             rows.forEach { (leftCorner, rightCorner) ->
                 Row(
@@ -689,22 +695,22 @@ private fun SimulatedRightBarStrip(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape((8f * scale).dp))
-                                .background(if (selected) accentActive.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.08f))
+                                .background(if (selected) accentFill else Color.White.copy(alpha = 0.08f))
                                 .border(
                                     width = (1f * scale).dp,
                                     color = if (selected) accentActive else Color.White.copy(alpha = 0.18f),
                                     shape = RoundedCornerShape((8f * scale).dp),
                                 )
-                                .padding(horizontal = (4f * scale).dp, vertical = (4f * scale).dp),
+                                .padding(horizontal = (4f * scale).dp, vertical = (6.5f * scale).dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             SideModeCornerGlyph(
                                 corner = corner,
                                 selected = selected,
                                 activeColor = accentActive,
-                                modifier = Modifier.size((24f * scale).dp, (16f * scale).dp),
+                                modifier = Modifier.size((24f * scale).dp, (18f * scale).dp),
                             )
-                            Spacer(Modifier.height((2f * scale).dp))
+                            Spacer(Modifier.height((3.5f * scale).dp))
                             Text(
                                 text = when (corner) {
                                     SideCorner.TL -> "TL"
@@ -725,7 +731,7 @@ private fun SimulatedRightBarStrip(
             }
         }
 
-        Spacer(Modifier.height((5f * scale).dp))
+        Spacer(Modifier.height((7f * scale).dp))
         Text(
             text = "Scroll \u2195 Zoom",
             color = Color.White.copy(alpha = 0.65f),

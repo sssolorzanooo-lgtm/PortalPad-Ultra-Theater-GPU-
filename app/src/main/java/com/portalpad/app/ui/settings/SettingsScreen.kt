@@ -10137,7 +10137,7 @@ private fun RightBarCustomizationPage(onBack: () -> Unit) {
                                     prefs.setRightBarConfig(
                                         rightBarCfg.copy(
                                             position = com.portalpad.app.data.RightBarPosition.CENTER,
-                                            heightPct = 30,
+                                            heightPct = 38,
                                             sizePct = 60,
                                             rightOffsetDp = com.portalpad.app.data.DEFAULT_RIGHT_BAR_OFFSET_DP,
                                             revealZoneWidthPx = 1,

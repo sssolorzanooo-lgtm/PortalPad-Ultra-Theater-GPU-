@@ -130,7 +130,7 @@ class RightBarOverlay(
             background = buildBarBackground()
             elevation = 16f * density
             val padH = (10 * density).toInt()
-            val padV = (10 * density).toInt()
+            val padV = (14 * density).toInt()
             setPadding(padH, padV, padH, padV)
             visibility = View.GONE
             setOnGenericMotionListener { _, ev ->
@@ -160,7 +160,7 @@ class RightBarOverlay(
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).also { it.bottomMargin = (6 * density).toInt() }
+            ).also { it.bottomMargin = (9 * density).toInt() }
         }
         val title = TextView(displayContext).apply {
             text = "Side Mode"
@@ -202,7 +202,7 @@ class RightBarOverlay(
             SideCorner.BL to SideCorner.BR,
         )
         val colGap = (6 * density).toInt()
-        val rowGap = (6 * density).toInt()
+        val rowGap = (9 * density).toInt()
         rows.forEach { (leftCorner, rightCorner) ->
             val row = LinearLayout(displayContext).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -248,7 +248,7 @@ class RightBarOverlay(
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).also { it.topMargin = (7 * density).toInt() }
+            ).also { it.topMargin = (10 * density).toInt() }
         }
         footerHintView = footer
         panel.addView(footer)
@@ -321,7 +321,7 @@ class RightBarOverlay(
             orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             val padH = (if (wide) 8 else 4) * density
-            val padV = (if (wide) 6 else 5) * density
+            val padV = (if (wide) 9 else 8) * density
             setPadding(padH.toInt(), padV.toInt(), padH.toInt(), padV.toInt())
             contentDescription = contentDesc
             layoutParams = LinearLayout.LayoutParams(
@@ -332,10 +332,10 @@ class RightBarOverlay(
         }
         val graphic = SidePositionGraphicView(displayContext, corner).apply {
             val gw = ((if (wide) 28 else 26) * density).toInt()
-            val gh = ((if (wide) 19 else 17) * density).toInt()
+            val gh = ((if (wide) 21 else 19) * density).toInt()
             layoutParams = LinearLayout.LayoutParams(gw, gh).also { lp ->
                 if (wide) lp.rightMargin = (6 * density).toInt()
-                else lp.bottomMargin = (3 * density).toInt()
+                else lp.bottomMargin = (5 * density).toInt()
             }
         }
         val lbl = TextView(displayContext).apply {
@@ -566,20 +566,21 @@ class RightBarOverlay(
         val muted = (gc and 0x00FFFFFF) or 0xA8000000.toInt()
         val isLight = Color.luminance(rightBarCfg.style.colorAInt()) +
             Color.luminance(rightBarCfg.style.colorBInt()) >= 1f
-        val accentActive = "#38BDF8".toColorInt()
+        val accentActive = "#EF4444".toColorInt()
+        val accentBright = "#F87171".toColorInt()
         val borderDefault = if (isLight) "#2E000000".toColorInt() else "#2EFFFFFF".toColorInt()
         val fillDefault = if (isLight) "#14000000".toColorInt() else "#14FFFFFF".toColorInt()
-        val fillSelected = "#3338BDF8".toColorInt()
+        val fillSelected = "#38DC2626".toColorInt()
 
         headerTitleView?.setTextColor(gc)
         footerHintView?.setTextColor(muted)
         zoomBadgeView?.apply {
             text = "${activeZoomPct}%"
             val zoomedOrSide = activeCorner != null || activeZoomPct < 100
-            setTextColor(if (zoomedOrSide) accentActive else gc)
+            setTextColor(if (zoomedOrSide) accentBright else gc)
             background = GradientDrawable().apply {
                 cornerRadius = 7f * density
-                setColor(if (zoomedOrSide) "#2E38BDF8".toColorInt() else fillDefault)
+                setColor(if (zoomedOrSide) "#38DC2626".toColorInt() else fillDefault)
                 setStroke((1 * density).toInt().coerceAtLeast(1), if (zoomedOrSide) accentActive else borderDefault)
             }
         }
@@ -587,20 +588,21 @@ class RightBarOverlay(
         for (t in tiles) {
             val selected = t.corner == activeCorner
             val hovered = t.tileLayout === hoveredTile
-            t.graphicView.setVisualState(selected = selected, activeColor = accentActive, inactiveColor = muted)
+            val tileAccent = if (t.corner == null) accentBright else accentActive
+            t.graphicView.setVisualState(selected = selected, activeColor = tileAccent, inactiveColor = muted)
             t.labelView.setTextColor(if (selected) gc else muted)
             t.labelView.typeface = Typeface.create(Typeface.DEFAULT, if (selected) Typeface.BOLD else Typeface.NORMAL)
             t.tileLayout.background = GradientDrawable().apply {
                 cornerRadius = 9f * density
                 val bg = when {
                     selected -> fillSelected
-                    hovered -> if (isLight) "#22000000".toColorInt() else "#26FFFFFF".toColorInt()
+                    hovered -> if (isLight) "#22DC2626".toColorInt() else "#24EF4444".toColorInt()
                     else -> fillDefault
                 }
                 setColor(bg)
                 val stroke = when {
-                    selected -> accentActive
-                    hovered -> gc
+                    selected -> tileAccent
+                    hovered -> accentBright
                     else -> borderDefault
                 }
                 setStroke((1 * density).toInt().coerceAtLeast(1), stroke)
@@ -751,7 +753,7 @@ class RightBarOverlay(
         }
         rightBarCfg.style.drawableOffsets()?.let { setColors(rightBarCfg.style.drawableColors(), it) }
         cornerRadius = rightBarCfg.style.cornerRadiusDp * density
-        setStroke((1 * density).toInt(), "#26FFFFFF".toColorInt())
+        setStroke((1 * density).toInt().coerceAtLeast(1), "#997F1D1D".toColorInt())
     }
 
     private fun barGlyphColor(): Int {
@@ -811,7 +813,7 @@ class RightBarOverlay(
         private val corner: SideCorner?,
     ) : View(context) {
         private var selected = false
-        private var activeColor = "#38BDF8".toColorInt()
+        private var activeColor = "#EF4444".toColorInt()
         private var inactiveColor = "#B0B4C0".toColorInt()
         private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
         private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }

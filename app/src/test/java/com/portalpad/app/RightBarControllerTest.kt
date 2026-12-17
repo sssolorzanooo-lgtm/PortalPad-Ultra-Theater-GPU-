@@ -37,7 +37,7 @@ class RightBarControllerTest {
     fun rightBarConfig_defaultsMatchTopBarPatternAndClampOffset() {
         val cfg = RightBarConfig()
         assertEquals(RightBarPosition.CENTER, cfg.position)
-        assertEquals(30, cfg.heightPct)
+        assertEquals(38, cfg.heightPct)
         assertEquals(60, cfg.sizePct)
         assertEquals(2, cfg.autoHideAfterSec)
         assertEquals(1, cfg.revealZoneWidthPx)
