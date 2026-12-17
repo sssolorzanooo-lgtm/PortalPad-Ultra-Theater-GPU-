@@ -76,6 +76,8 @@ data class SideModeInterface(
     }
 }
 
+const val DEFAULT_SIDE_MODE_ZOOM_PCT = 60
+
 /** Side Mode for all three interfaces. Stored as one JSON blob in prefs. */
 @Serializable
 data class SideModeConfig(
@@ -97,6 +99,12 @@ data class SideModeConfig(
 
     fun anyEnabled(): Boolean = airMouse.enabled || trackpad.enabled || remote.enabled
 
+    fun activeInterfaceState(preferred: SideInterface = SideInterface.TRACKPAD): SideModeInterface? {
+        val pref = forInterface(preferred)
+        if (pref.enabled) return pref
+        return listOf(trackpad, airMouse, remote).firstOrNull { it.enabled }
+    }
+
     fun withAllDisabled(): SideModeConfig = copy(
         airMouse = airMouse.copy(enabled = false),
         trackpad = trackpad.copy(enabled = false),
@@ -108,6 +116,10 @@ data class SideModeConfig(
         trackpad = trackpad.withCorner(corner).copy(enabled = true),
         remote = remote.withCorner(corner).copy(enabled = true),
     )
+
+    /** Enable Side Mode at [corner] using that position's default zoom (60%). */
+    fun withCornerDefaultZoom(corner: SideCorner): SideModeConfig =
+        withAllSize(corner, DEFAULT_SIDE_MODE_ZOOM_PCT, enable = true)
 
     fun withAllSize(corner: SideCorner, pct: Int, enable: Boolean = true): SideModeConfig {
         val clamped = pct.coerceIn(40, 99)

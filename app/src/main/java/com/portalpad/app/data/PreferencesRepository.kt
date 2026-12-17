@@ -52,9 +52,11 @@ class PreferencesRepository(private val context: Context) {
         val FORCE_SEPARATE_DISPLAY = booleanPreferencesKey("force_separate_display") // enforce separate display pref on Pixel Android 17+
         val DOCK_CONFIG = stringPreferencesKey("dock_config")          // JSON DockConfig
         val TOP_BAR_CONFIG = stringPreferencesKey("top_bar_config")    // JSON TopBarConfig
+        val RIGHT_BAR_CONFIG = stringPreferencesKey("right_bar_config") // JSON RightBarConfig
         val FOLDER_WINDOW_CONFIG = stringPreferencesKey("folder_window_config") // JSON FolderWindowConfig
         val WIDGET_OVERLAY_CONFIG = stringPreferencesKey("widget_overlay_config") // JSON WidgetOverlayConfig
         val SIDE_MODE_CONFIG = stringPreferencesKey("side_mode_config") // JSON SideModeConfig (per-interface)
+        val ZOOM_RETENTION_DEADLINE_MS = longPreferencesKey("zoom_retention_deadline_ms")
         val THEATER_MODE_CONFIG = stringPreferencesKey("theater_mode_config") // JSON TheaterModeConfig (experimental)
         val PER_APP_SIZE_CONFIG = stringPreferencesKey("per_app_size_config") // JSON PerAppSizeConfig (70–100%)
         val DISPLAY_DPI = intPreferencesKey("display_dpi")             // 0 = use 213 default
@@ -834,6 +836,11 @@ class PreferencesRepository(private val context: Context) {
             runCatching { json.decodeFromString<TopBarConfig>(it) }.getOrNull()
         } ?: TopBarConfig()
     }
+    val rightBarConfig: Flow<RightBarConfig> = context.dataStore.data.map { p ->
+        p[Keys.RIGHT_BAR_CONFIG]?.let {
+            runCatching { json.decodeFromString<RightBarConfig>(it) }.getOrNull()
+        } ?: RightBarConfig()
+    }
     val folderWindowConfig: Flow<FolderWindowConfig> = context.dataStore.data.map { p ->
         p[Keys.FOLDER_WINDOW_CONFIG]?.let {
             runCatching { json.decodeFromString<FolderWindowConfig>(it) }.getOrNull()
@@ -1112,6 +1119,9 @@ class PreferencesRepository(private val context: Context) {
     suspend fun setTopBarConfig(config: TopBarConfig) = context.dataStore.edit {
         it[Keys.TOP_BAR_CONFIG] = json.encodeToString(config)
     }
+    suspend fun setRightBarConfig(config: RightBarConfig) = context.dataStore.edit {
+        it[Keys.RIGHT_BAR_CONFIG] = json.encodeToString(config)
+    }
     suspend fun setFolderWindowConfig(config: FolderWindowConfig) = context.dataStore.edit {
         it[Keys.FOLDER_WINDOW_CONFIG] = json.encodeToString(config)
     }
@@ -1133,6 +1143,24 @@ class PreferencesRepository(private val context: Context) {
     }
 
     suspend fun resetSideModeEnabledForAllInterfaces() = context.dataStore.edit { p ->
+        val raw = p[Keys.SIDE_MODE_CONFIG] ?: return@edit
+        val current = runCatching { json.decodeFromString<SideModeConfig>(raw) }.getOrNull() ?: return@edit
+        if (current.anyEnabled()) {
+            p[Keys.SIDE_MODE_CONFIG] = json.encodeToString(current.withAllDisabled())
+        }
+    }
+
+    suspend fun getZoomRetentionDeadlineMs(): Long =
+        context.dataStore.data.first()[Keys.ZOOM_RETENTION_DEADLINE_MS] ?: 0L
+
+    suspend fun setZoomRetentionDeadlineMs(deadlineMs: Long) = context.dataStore.edit { p ->
+        if (deadlineMs <= 0L) p.remove(Keys.ZOOM_RETENTION_DEADLINE_MS)
+        else p[Keys.ZOOM_RETENTION_DEADLINE_MS] = deadlineMs
+    }
+
+    suspend fun resetZoomAndSideModeToFullscreen() = context.dataStore.edit { p ->
+        p[Keys.SCREEN_SIZE_PCT] = 100
+        p.remove(Keys.ZOOM_RETENTION_DEADLINE_MS)
         val raw = p[Keys.SIDE_MODE_CONFIG] ?: return@edit
         val current = runCatching { json.decodeFromString<SideModeConfig>(raw) }.getOrNull() ?: return@edit
         if (current.anyEnabled()) {

@@ -398,8 +398,16 @@ class WallpaperActivity : ComponentActivity() {
         ) {
             if (ev.actionMasked == MotionEvent.ACTION_SCROLL) {
                 val v = ev.getAxisValue(MotionEvent.AXIS_VSCROLL)
-                if (v != 0f && !app.injector.isLikelyOwnInjectedScroll()) {
-                    app.injector.notifyPageScroll(v * 40f)
+                if (!app.injector.isLikelyOwnInjectedScroll()) {
+                    if (com.portalpad.app.service.PortalPadForegroundService.isRightBarVisible()) {
+                        if (v != 0f) {
+                            app.injector.tryHandleRightBarZoomWheel(v)
+                        }
+                        return true
+                    }
+                    if (v != 0f) {
+                        app.injector.notifyPageScroll(v * 40f)
+                    }
                 }
             }
             if (!app.btMouse.running && app.btMouse.isUserEnabled) {

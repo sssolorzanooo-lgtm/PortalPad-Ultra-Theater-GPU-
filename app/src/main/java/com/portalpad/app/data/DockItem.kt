@@ -390,6 +390,37 @@ data class TopBarConfig(
     val topOffsetDp: Int = DEFAULT_TOP_BAR_OFFSET_DP,
 )
 
+@Serializable
+enum class RightBarPosition { TOP, CENTER, BOTTOM }
+
+/**
+ * Configuration for the right-edge Side Mode & zoom bar on the external display.
+ * Mirrors [TopBarConfig] adapted for the right screen edge.
+ */
+@Serializable
+data class RightBarConfig(
+    /** Vertical placement: TOP / CENTER / BOTTOM along the right edge. */
+    val position: RightBarPosition = RightBarPosition.CENTER,
+    /** Bar height as a percent of the display height (30–100), floored to intrinsic control height. */
+    val heightPct: Int = 30,
+    /** Uniform size scale for the whole bar as a percent (60–160). */
+    val sizePct: Int = 60,
+    /** Auto-hide the bar after this many seconds of no interaction. 0 = always visible. Default 2s. */
+    val autoHideAfterSec: Int = 2,
+    /** Reveal detection-zone width in px from the right screen edge (1–120). */
+    val revealZoneWidthPx: Int = 1,
+    /** Reveal detection-zone vertical span as a percent of display height centered on [position] (10–100). */
+    val revealZoneHeightPct: Int = 35,
+    /** Color (ARGB Long) of the detection-zone highlight overlay shown while tuning on Customize. */
+    val zoneHighlightColor: Long = 0x66FFC83A,
+    /** Visual style. Default matches the dock & top bar gradient (BarStyle()). */
+    val style: BarStyle = BarStyle(),
+    /** Dwell threshold in milliseconds (0–3000 in 250ms steps) before the right bar pops up. */
+    val revealDelayMs: Int = DEFAULT_REVEAL_DELAY_MS,
+    /** Horizontal distance inward from the right screen edge in baseline dp (0–120). */
+    val rightOffsetDp: Int = DEFAULT_RIGHT_BAR_OFFSET_DP,
+)
+
 /** Gradient geometry shared by the dock and top bar. */
 @Serializable
 enum class BarGradientType { LINEAR, RADIAL, CONICAL }
@@ -610,4 +641,20 @@ fun formatTopBarOffsetDp(rawDp: Int): String {
         else -> "$clamped dp (lowered)"
     }
 }
+
+const val MIN_RIGHT_BAR_OFFSET_DP = 0
+const val DEFAULT_RIGHT_BAR_OFFSET_DP = 0
+const val MAX_RIGHT_BAR_OFFSET_DP = 120
+
+fun clampRightBarOffsetDp(rawDp: Int): Int =
+    rawDp.coerceIn(MIN_RIGHT_BAR_OFFSET_DP, MAX_RIGHT_BAR_OFFSET_DP)
+
+fun formatRightBarOffsetDp(rawDp: Int): String {
+    val clamped = clampRightBarOffsetDp(rawDp)
+    return when {
+        clamped == DEFAULT_RIGHT_BAR_OFFSET_DP -> "0 dp (flush with right · default)"
+        else -> "$clamped dp (inward)"
+    }
+}
+
 

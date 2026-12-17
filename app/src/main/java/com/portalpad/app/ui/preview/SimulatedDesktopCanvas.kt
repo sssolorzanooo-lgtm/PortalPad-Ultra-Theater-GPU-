@@ -102,17 +102,27 @@ import com.portalpad.app.data.FolderWindowConfig
 import com.portalpad.app.data.FolderWindowPosition
 import com.portalpad.app.data.FolderWindowVPosition
 import com.portalpad.app.data.NotificationStore
+import com.portalpad.app.data.PerAppSizeConfig
 import com.portalpad.app.data.PreferencesRepository
+import com.portalpad.app.data.RightBarConfig
+import com.portalpad.app.data.RightBarPosition
+import com.portalpad.app.data.RightBarZoomController
+import com.portalpad.app.data.SideCorner
+import com.portalpad.app.data.SideInterface
+import com.portalpad.app.data.SideModeConfig
 import com.portalpad.app.data.TopBarConfig
 import com.portalpad.app.data.TopBarPosition
 import com.portalpad.app.data.Wallpaper
 import com.portalpad.app.data.WidgetOverlayConfig
 import com.portalpad.app.data.clampDockBottomOffsetDp
+import com.portalpad.app.data.clampRightBarOffsetDp
 import com.portalpad.app.data.clampTopBarOffsetDp
 import com.portalpad.app.ui.common.toComposeBrush
 import com.portalpad.app.ui.dock.AppIcon
 import com.portalpad.app.ui.dock.FolderIcon
 import com.portalpad.app.ui.dock.computeDockChromeMetrics
+import com.portalpad.app.ui.trackpad.SideModeCornerGlyph
+import com.portalpad.app.ui.trackpad.SideModeFullscreenGlyph
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -152,6 +162,10 @@ fun SimulatedDesktopCanvas(
 
     val dockCfg by prefs.dockConfig.collectAsState(initial = DockConfig())
     val topBarCfg by prefs.topBarConfig.collectAsState(initial = TopBarConfig())
+    val rightBarCfg by prefs.rightBarConfig.collectAsState(initial = RightBarConfig())
+    val sideModeCfg by prefs.sideModeConfig.collectAsState(initial = SideModeConfig())
+    val activeSideIface by prefs.activeSideInterface.collectAsState(initial = SideInterface.TRACKPAD)
+    val screenSizePct by prefs.screenSizePct.collectAsState(initial = 100)
     val fwCfg by prefs.folderWindowConfig.collectAsState(initial = FolderWindowConfig())
     val widgetCfg by prefs.widgetOverlayConfig.collectAsState(initial = WidgetOverlayConfig())
     val desktopMode by prefs.bool(PreferencesRepository.Keys.DESKTOP_MODE_ENABLED, false)
@@ -163,6 +177,16 @@ fun SimulatedDesktopCanvas(
         .collectAsState(initial = true)
     val notifications by NotificationStore.items.collectAsState()
 
+    val (rightBarActiveCorner, rightBarZoomPct) = remember(sideModeCfg, activeSideIface, screenSizePct) {
+        RightBarZoomController.currentZoomSummary(
+            screenSizePct = screenSizePct,
+            sideModeConfig = sideModeCfg,
+            activeSideInterface = activeSideIface,
+            perAppSizeConfig = PerAppSizeConfig(),
+            activeExternalPackage = null,
+        )
+    }
+
     val firstDockFolder = remember(dockCfg.items) {
         dockCfg.items.filterIsInstance<DockItem.Folder>().firstOrNull()
     }
@@ -173,6 +197,8 @@ fun SimulatedDesktopCanvas(
     }
     val showTopBar = showTopBarOverride ?: (focus == DesktopPreviewFocus.TOP_BAR ||
         focus == DesktopPreviewFocus.FULL_INTERACTIVE)
+    val showRightBar = focus == DesktopPreviewFocus.RIGHT_BAR ||
+        focus == DesktopPreviewFocus.FULL_INTERACTIVE
     val showWidgetLayer = focus == DesktopPreviewFocus.WIDGET_OVERLAY || showWidgetOverlayOverride
     val showFolderLayer = focus == DesktopPreviewFocus.FOLDER_WINDOW ||
         (focus == DesktopPreviewFocus.FULL_INTERACTIVE && openFolderStack.isNotEmpty())
@@ -227,6 +253,33 @@ fun SimulatedDesktopCanvas(
                                     top = clampTopBarOffsetDp(topBarCfg.topOffsetDp).dp,
                                     start = 16.dp,
                                     end = 16.dp,
+                                ),
+                        )
+                    }
+                }
+
+                // 2b. Right Side Mode Bar & reveal zone
+                if (showRightBar || focus == DesktopPreviewFocus.RIGHT_BAR) {
+                    if (focus == DesktopPreviewFocus.RIGHT_BAR) {
+                        SimulatedRightBarRevealZone(rightBarCfg)
+                    }
+                    if (showRightBar) {
+                        SimulatedRightBarStrip(
+                            config = rightBarCfg,
+                            activeCorner = rightBarActiveCorner,
+                            zoomPct = rightBarZoomPct,
+                            modifier = Modifier
+                                .align(
+                                    when (rightBarCfg.position) {
+                                        RightBarPosition.TOP -> Alignment.TopEnd
+                                        RightBarPosition.BOTTOM -> Alignment.BottomEnd
+                                        RightBarPosition.CENTER -> Alignment.CenterEnd
+                                    },
+                                )
+                                .padding(
+                                    end = clampRightBarOffsetDp(rightBarCfg.rightOffsetDp).dp,
+                                    top = 16.dp,
+                                    bottom = 16.dp,
                                 ),
                         )
                     }
@@ -502,6 +555,182 @@ private fun SimulatedTopWindowBar(
             }
         }
         Spacer(Modifier.size(iconSize * 0.1f))
+    }
+}
+
+@Composable
+private fun BoxScope.SimulatedRightBarRevealZone(config: RightBarConfig) {
+    val spanFrac = config.revealZoneHeightPct.coerceIn(10, 100) / 100f
+    val thicknessDp = (config.revealZoneWidthPx.coerceIn(1, 120) / PreviewCursorState.BASELINE_DENSITY)
+        .coerceAtLeast(3f)
+        .dp
+    val zoneColor = Color(config.zoneHighlightColor.toInt())
+    val borderColor = zoneColor.copy(alpha = (zoneColor.alpha * 1.4f).coerceIn(0.35f, 0.95f))
+    val align = when (config.position) {
+        RightBarPosition.TOP -> Alignment.TopEnd
+        RightBarPosition.BOTTOM -> Alignment.BottomEnd
+        RightBarPosition.CENTER -> Alignment.CenterEnd
+    }
+    Box(
+        Modifier
+            .align(align)
+            .fillMaxHeight(spanFrac)
+            .width(thicknessDp)
+            .background(zoneColor)
+            .border(1.dp, borderColor),
+    )
+}
+
+@Composable
+private fun SimulatedRightBarStrip(
+    config: RightBarConfig,
+    activeCorner: SideCorner?,
+    zoomPct: Int,
+    modifier: Modifier = Modifier,
+) {
+    val scale = TOPBAR_TO_DOCK_RATIO * (config.sizePct.coerceIn(60, 160) / 100f)
+    val brush = remember(config.style) { toComposeBrush(config.style) }
+    val shape = RoundedCornerShape((config.style.cornerRadiusDp * scale).dp)
+    val heightFrac = (config.heightPct.coerceIn(30, 100) / 100f).coerceAtMost(0.92f)
+    val accentActive = Color(0xFF38BDF8)
+    val tileInactive = Color.White.copy(alpha = 0.72f)
+
+    Column(
+        modifier = modifier
+            .width((146f * scale).dp)
+            .fillMaxHeight(heightFrac)
+            .clip(shape)
+            .background(brush)
+            .border((1f * scale).dp, Color.White.copy(alpha = 0.16f), shape)
+            .padding(horizontal = (10f * scale).dp, vertical = (10f * scale).dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(bottom = (6f * scale).dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Side Mode",
+                color = Color.White.copy(alpha = 0.92f),
+                fontSize = (11f * scale).sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f),
+            )
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape((6f * scale).dp))
+                    .background(if (activeCorner != null || zoomPct < 100) accentActive.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.1f))
+                    .border(
+                        width = (1f * scale).dp,
+                        color = if (activeCorner != null || zoomPct < 100) accentActive else Color.White.copy(alpha = 0.2f),
+                        shape = RoundedCornerShape((6f * scale).dp),
+                    )
+                    .padding(horizontal = (5f * scale).dp, vertical = (2f * scale).dp),
+            ) {
+                Text(
+                    text = "$zoomPct%",
+                    color = if (activeCorner != null || zoomPct < 100) accentActive else Color.White,
+                    fontSize = (10f * scale).sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        }
+
+        // Fullscreen tile
+        val fullSelected = activeCorner == null
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape((8f * scale).dp))
+                .background(if (fullSelected) accentActive.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.08f))
+                .border(
+                    width = (1f * scale).dp,
+                    color = if (fullSelected) accentActive else Color.White.copy(alpha = 0.18f),
+                    shape = RoundedCornerShape((8f * scale).dp),
+                )
+                .padding(horizontal = (8f * scale).dp, vertical = (5f * scale).dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            SideModeFullscreenGlyph(
+                selected = fullSelected,
+                activeColor = accentActive,
+                modifier = Modifier.size((24f * scale).dp, (16f * scale).dp),
+            )
+            Spacer(Modifier.width((6f * scale).dp))
+            Text(
+                text = "Fullscreen",
+                color = if (fullSelected) Color.White else tileInactive,
+                fontSize = (10.5f * scale).sp,
+                fontWeight = if (fullSelected) FontWeight.Bold else FontWeight.Medium,
+            )
+        }
+
+        Spacer(Modifier.height((5f * scale).dp))
+
+        val rows = listOf(
+            SideCorner.TL to SideCorner.TR,
+            SideCorner.TC to SideCorner.CENTER,
+            SideCorner.BL to SideCorner.BR,
+        )
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy((5f * scale).dp),
+        ) {
+            rows.forEach { (leftCorner, rightCorner) ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy((5f * scale).dp),
+                ) {
+                    listOf(leftCorner, rightCorner).forEach { corner ->
+                        val selected = activeCorner == corner
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape((8f * scale).dp))
+                                .background(if (selected) accentActive.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.08f))
+                                .border(
+                                    width = (1f * scale).dp,
+                                    color = if (selected) accentActive else Color.White.copy(alpha = 0.18f),
+                                    shape = RoundedCornerShape((8f * scale).dp),
+                                )
+                                .padding(horizontal = (4f * scale).dp, vertical = (4f * scale).dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            SideModeCornerGlyph(
+                                corner = corner,
+                                selected = selected,
+                                activeColor = accentActive,
+                                modifier = Modifier.size((24f * scale).dp, (16f * scale).dp),
+                            )
+                            Spacer(Modifier.height((2f * scale).dp))
+                            Text(
+                                text = when (corner) {
+                                    SideCorner.TL -> "TL"
+                                    SideCorner.TC -> "TC"
+                                    SideCorner.TR -> "TR"
+                                    SideCorner.CENTER -> "Center"
+                                    SideCorner.BL -> "BL"
+                                    SideCorner.BR -> "BR"
+                                },
+                                color = if (selected) Color.White else tileInactive,
+                                fontSize = (9f * scale).sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height((5f * scale).dp))
+        Text(
+            text = "Scroll \u2195 Zoom",
+            color = Color.White.copy(alpha = 0.65f),
+            fontSize = (9f * scale).sp,
+        )
     }
 }
 

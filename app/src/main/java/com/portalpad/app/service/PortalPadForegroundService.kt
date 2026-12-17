@@ -65,6 +65,7 @@ class PortalPadForegroundService : Service() {
      *  DESKTOP_MODE_ENABLED pref is on; null otherwise. */
     private var taskbarOverlay: com.portalpad.app.presentation.TaskbarOverlay? = null
     private var topWindowBarOverlay: com.portalpad.app.presentation.TopWindowBarOverlay? = null
+    private var rightBarOverlay: com.portalpad.app.presentation.RightBarOverlay? = null
     private var shizukuWarningOverlay: com.portalpad.app.presentation.ShizukuWarningOverlay? = null
     private var notificationPanel: com.portalpad.app.presentation.NotificationPanelOverlay? = null
     private var quickSettingsPanel: com.portalpad.app.presentation.QuickSettingsOverlay? = null
@@ -304,7 +305,8 @@ class PortalPadForegroundService : Service() {
             // while previewing — the overlays restyle themselves in place.
             runCatching {
                 val app = com.portalpad.app.PortalPadApp.instance
-                app.zonePreviewActive.value || app.dockCustomizationActive.value ||
+                app.zonePreviewActive.value || app.rightBarZonePreviewActive.value ||
+                    app.dockCustomizationActive.value ||
                     app.folderWindowPreviewActive.value || app.windowLimitActive.value
             }.getOrDefault(false)
 
@@ -766,6 +768,9 @@ class PortalPadForegroundService : Service() {
             lastReconciledDisplayId = null
             lastAppliedVdSpec = null
             armGraceTeardown()
+            scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                armOrClearZoomDisconnectRetention(tdApp)
+            }
         }
     }
 
@@ -824,7 +829,6 @@ class PortalPadForegroundService : Service() {
                 // SystemUI's split coordinator on later launches. Re-enabled
                 // on the next connect.
                 runCatching { app.freeform.disableFreeform() }
-                runCatching { app.prefs.resetSideModeEnabledForAllInterfaces() }
             }
         }
     }
@@ -976,6 +980,11 @@ class PortalPadForegroundService : Service() {
             }
         }.getOrDefault(false)
         if (userStopped) {
+            runCatching {
+                kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+                    (applicationContext as PortalPadApp).prefs.resetZoomAndSideModeToFullscreen()
+                }
+            }
             runCatching { startForeground(NOTIF_ID, buildNotification()) }
             abortedRelaunch = true
             Log.w(TAG, "onCreate: sticky relaunch after a deliberate user stop — honoring the stop (stopSelf)")
@@ -984,6 +993,9 @@ class PortalPadForegroundService : Service() {
         }
 
         (applicationContext as PortalPadApp).ensureAccessibilityKeepAlive("fgs-start")
+        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            checkColdStartZoomRetention(applicationContext as PortalPadApp)
+        }
 
         // Live external-display DPI: apply the user's DPI to the running VD via
         // `wm density` whenever the pref changes, so the slider/text field take
@@ -2234,9 +2246,10 @@ class PortalPadForegroundService : Service() {
         tdApp.setExternalDisplayId(null)
         tdApp.setPhysicalExternalDisplayId(null)
         tdApp.setVirtualDisplayId(null)
+        cancelZoomDisconnectRetentionTimer()
         runCatching {
             kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) {
-                tdApp.prefs.resetSideModeEnabledForAllInterfaces()
+                tdApp.prefs.resetZoomAndSideModeToFullscreen()
             }
         }
 
@@ -2295,6 +2308,7 @@ class PortalPadForegroundService : Service() {
         navButtonsOverlay?.dismiss(); navButtonsOverlay = null
         taskbarOverlay?.dismiss(); taskbarOverlay = null
         topWindowBarOverlay?.dismiss(); topWindowBarOverlay = null
+        rightBarOverlay?.dismiss(); rightBarOverlay = null
         shizukuWarningOverlay?.dismiss(); shizukuWarningOverlay = null
         notificationPanel?.dismiss(); notificationPanel = null
     }
@@ -2449,6 +2463,96 @@ class PortalPadForegroundService : Service() {
                 )
             }.getOrElse { "threw: ${it.message}" }
             Log.w(TAG, "DIAG-PROJECTION apply s=$s ox=$ox oy=$oy dst=($left,$top,${left + dw},${top + dh}) -> $res")
+        }
+    }
+
+    @Volatile private var zoomRetentionPending = false
+
+    private val zoomRetentionExpireRunnable = Runnable {
+        zoomRetentionPending = false
+        val app = applicationContext as PortalPadApp
+        if (app.physicalExternalDisplayId.value != null) {
+            Log.d(TAG, "Zoom retention expiry skipped — external display is connected")
+            return@Runnable
+        }
+        Log.d(TAG, "Zoom disconnect retention expired after 5 minutes -> resetting to Fullscreen 100% & Side Mode Off")
+        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { app.prefs.resetZoomAndSideModeToFullscreen() }
+        }
+    }
+
+    private fun cancelZoomDisconnectRetentionTimer() {
+        zoomRetentionPending = false
+        mainHandler.removeCallbacks(zoomRetentionExpireRunnable)
+    }
+
+    private suspend fun armOrClearZoomDisconnectRetention(app: PortalPadApp) {
+        val pct = runCatching { app.prefs.screenSizePct.first() }.getOrDefault(100)
+        val sideCfg = runCatching { app.prefs.sideModeConfig.first() }.getOrDefault(com.portalpad.app.data.SideModeConfig())
+        if (!com.portalpad.app.data.RightBarZoomController.shouldRetainZoomOnDisconnect(pct, sideCfg)) {
+            cancelZoomDisconnectRetentionTimer()
+            runCatching { app.prefs.setZoomRetentionDeadlineMs(0L) }
+            return
+        }
+        val nowMs = System.currentTimeMillis()
+        val existingDeadline = runCatching { app.prefs.getZoomRetentionDeadlineMs() }.getOrDefault(0L)
+        if (com.portalpad.app.data.RightBarZoomController.isRetentionDeadlineExpired(existingDeadline, nowMs)) {
+            cancelZoomDisconnectRetentionTimer()
+            runCatching { app.prefs.resetZoomAndSideModeToFullscreen() }
+            return
+        }
+        val deadlineMs = if (existingDeadline > nowMs) {
+            existingDeadline
+        } else {
+            nowMs + com.portalpad.app.data.RightBarZoomController.ZOOM_DISCONNECT_RETENTION_MS
+        }
+        runCatching { app.prefs.setZoomRetentionDeadlineMs(deadlineMs) }
+        val remainingMs = (deadlineMs - nowMs).coerceAtLeast(1L)
+        zoomRetentionPending = true
+        mainHandler.post {
+            mainHandler.removeCallbacks(zoomRetentionExpireRunnable)
+            if (app.physicalExternalDisplayId.value == null) {
+                mainHandler.postDelayed(zoomRetentionExpireRunnable, remainingMs)
+            }
+        }
+        Log.d(TAG, "Zoom disconnect retention armed (${remainingMs}ms remaining, pct=$pct, sideEnabled=${sideCfg.anyEnabled()})")
+    }
+
+    private fun resolveZoomRetentionOnConnect(app: PortalPadApp) {
+        cancelZoomDisconnectRetentionTimer()
+        runCatching {
+            kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+                val deadlineMs = app.prefs.getZoomRetentionDeadlineMs()
+                if (deadlineMs > 0L) {
+                    val nowMs = System.currentTimeMillis()
+                    if (com.portalpad.app.data.RightBarZoomController.isRetentionDeadlineExpired(deadlineMs, nowMs)) {
+                        app.prefs.resetZoomAndSideModeToFullscreen()
+                        Log.d(TAG, "Reconnect after 5m zoom retention window -> reset to Fullscreen 100% & Side Mode Off")
+                    } else {
+                        app.prefs.setZoomRetentionDeadlineMs(0L)
+                        Log.d(TAG, "Reconnect within 5m zoom retention window -> preserved zoom/Side Mode state")
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun checkColdStartZoomRetention(app: PortalPadApp) {
+        val deadlineMs = runCatching { app.prefs.getZoomRetentionDeadlineMs() }.getOrDefault(0L)
+        if (deadlineMs <= 0L) return
+        val nowMs = System.currentTimeMillis()
+        if (com.portalpad.app.data.RightBarZoomController.isRetentionDeadlineExpired(deadlineMs, nowMs)) {
+            cancelZoomDisconnectRetentionTimer()
+            runCatching { app.prefs.resetZoomAndSideModeToFullscreen() }
+        } else if (app.physicalExternalDisplayId.value == null) {
+            val remainingMs = (deadlineMs - nowMs).coerceAtLeast(1L)
+            zoomRetentionPending = true
+            mainHandler.post {
+                mainHandler.removeCallbacks(zoomRetentionExpireRunnable)
+                if (app.physicalExternalDisplayId.value == null) {
+                    mainHandler.postDelayed(zoomRetentionExpireRunnable, remainingMs)
+                }
+            }
         }
     }
 
@@ -3295,6 +3399,7 @@ class PortalPadForegroundService : Service() {
         // and attach nothing, so the default configuration is untouched.
         taskbarOverlay?.dismiss(); taskbarOverlay = null
         topWindowBarOverlay?.dismiss(); topWindowBarOverlay = null
+        rightBarOverlay?.dismiss(); rightBarOverlay = null
         shizukuWarningOverlay?.dismiss(); shizukuWarningOverlay = null
         val desktopMode = runCatching {
             kotlinx.coroutines.runBlocking {
@@ -3325,6 +3430,13 @@ class PortalPadForegroundService : Service() {
             ).also { it.show() }
         } catch (t: Throwable) {
             Log.w(TAG, "TopWindowBarOverlay attach failed", t)
+        }
+        try {
+            rightBarOverlay = com.portalpad.app.presentation.RightBarOverlay(
+                this, overlayDisplay, app.injector,
+            ).also { it.show() }
+        } catch (t: Throwable) {
+            Log.w(TAG, "RightBarOverlay attach failed", t)
         }
 
         // Shizuku-disconnect warning banner. CRITICAL: this must live on the
@@ -3854,18 +3966,22 @@ class PortalPadForegroundService : Service() {
                 scope.launch(kotlinx.coroutines.Dispatchers.IO) {
                     runCatching { virtualDisplaySession.stop() }
                     runCatching { app.activeBoundBackend?.releaseVirtualMouse() }
-                    runCatching { app.prefs.resetSideModeEnabledForAllInterfaces() }
+                    runCatching { armOrClearZoomDisconnectRetention(app) }
                 }
                 dismissDock()
                 dismissVdMirror()
             } else if (!graceTeardownPending) {
                 scope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                    runCatching { app.prefs.resetSideModeEnabledForAllInterfaces() }
+                    runCatching { checkColdStartZoomRetention(app) }
                 }
             }
             lastReconciledDisplayId = null
             lastAppliedVdSpec = null
             return
+        }
+
+        if (zoomRetentionPending || lastId == null) {
+            resolveZoomRetentionOnConnect(app)
         }
 
         if (!force && isDockShowing(external.displayId)) {
@@ -4139,11 +4255,6 @@ class PortalPadForegroundService : Service() {
         // Trigger recovery straight from the rebuild path instead. Gated on a
         // recent removal (flapGapMs) so a first/clean attach never triggers it.
         val willRecoverFlap = vdJustCreated && usingVd && flapGapMs < 30_000L
-        if (wasNullBefore && !willRecoverFlap && lastDisplayRemovedAt == 0L) {
-            scope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                runCatching { app.prefs.resetSideModeEnabledForAllInterfaces() }
-            }
-        }
         if (willRecoverFlap) {
             Log.d(
                 "PortalPadSleep",
@@ -6327,6 +6438,20 @@ class PortalPadForegroundService : Service() {
 
         fun cursorOverTopWindowBarSurface(x: Float, y: Float): Boolean =
             instance?.topWindowBarOverlay?.isVisibleBarAt(x, y) == true
+
+        /** Whether the Right Bar overlay is currently visible on the external display. */
+        fun isRightBarVisible(): Boolean =
+            instance?.rightBarOverlay?.isShownNow() == true
+
+        fun cursorOverRightBarControl(x: Float, y: Float): Boolean =
+            instance?.rightBarOverlay?.isVisibleControlAt(x, y) == true
+
+        fun cursorOverRightBarSurface(x: Float, y: Float): Boolean =
+            instance?.rightBarOverlay?.isVisibleBarAt(x, y) == true
+
+        fun notifyRightBarScrollInteraction() {
+            instance?.rightBarOverlay?.notifyScrollInteraction()
+        }
 
         /**
          * Decide and launch what should appear on the glasses at SESSION START

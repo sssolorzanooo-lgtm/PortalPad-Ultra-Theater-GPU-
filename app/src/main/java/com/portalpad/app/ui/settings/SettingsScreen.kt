@@ -152,6 +152,7 @@ fun SettingsScreen(
     var showFolderManager by remember { mutableStateOf(false) }
     var showDockCustomization by remember { mutableStateOf(false) }
     var showTopBarCustomization by remember { mutableStateOf(false) }
+    var showRightBarCustomization by remember { mutableStateOf(false) }
     var showFolderWindowCustomization by remember { mutableStateOf(false) }
     var showWidgetOverlayCustomization by remember { mutableStateOf(false) }
     var showControlsSubpage by remember { mutableStateOf(false) }
@@ -194,6 +195,7 @@ fun SettingsScreen(
             showFolderManager ||
             showDockCustomization ||
             showTopBarCustomization ||
+            showRightBarCustomization ||
             showFolderWindowCustomization ||
             showWidgetOverlayCustomization ||
             showStartSetup
@@ -203,6 +205,7 @@ fun SettingsScreen(
             showFolderManager = false
             showDockCustomization = false
             showTopBarCustomization = false
+            showRightBarCustomization = false
             showFolderWindowCustomization = false
             showWidgetOverlayCustomization = false
             showStartSetup = false
@@ -231,7 +234,7 @@ fun SettingsScreen(
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    val onSubPage = showResources || showDiagnostics || showSystem || showWallpaperPicker || showFolderManager || showPermissions || showDockCustomization || showTopBarCustomization || showFolderWindowCustomization || showWidgetOverlayCustomization || showStartSetup
+                    val onSubPage = showResources || showDiagnostics || showSystem || showWallpaperPicker || showFolderManager || showPermissions || showDockCustomization || showTopBarCustomization || showRightBarCustomization || showFolderWindowCustomization || showWidgetOverlayCustomization || showStartSetup
                     tabs.forEachIndexed { i, spec ->
                         if (i > 0) {
                             VerticalDivider(
@@ -256,6 +259,7 @@ fun SettingsScreen(
                                     showFolderManager = false
                                     showDockCustomization = false
                                     showTopBarCustomization = false
+                                    showRightBarCustomization = false
                                     showFolderWindowCustomization = false
                                     showWidgetOverlayCustomization = false
                                     showPermissions = false
@@ -321,7 +325,7 @@ fun SettingsScreen(
                         showPermissions = false
                         showResources = false; showDiagnostics = false
                         showWallpaperPicker = false; showFolderManager = false
-                        showDockCustomization = false; showTopBarCustomization = false; showFolderWindowCustomization = false
+                        showDockCustomization = false; showTopBarCustomization = false; showRightBarCustomization = false; showFolderWindowCustomization = false
                         showSystem = true
                     }
                     VerticalDivider(color = PhoneSurface, modifier = Modifier.height(16.dp))
@@ -329,7 +333,7 @@ fun SettingsScreen(
                         if (showPermissions) scrollToTopTick++
                         showSystem = false; showResources = false; showDiagnostics = false
                         showWallpaperPicker = false; showFolderManager = false
-                        showDockCustomization = false; showTopBarCustomization = false; showFolderWindowCustomization = false
+                        showDockCustomization = false; showTopBarCustomization = false; showRightBarCustomization = false; showFolderWindowCustomization = false
                         showPermissions = true
                     }
                     VerticalDivider(color = PhoneSurface, modifier = Modifier.height(16.dp))
@@ -337,7 +341,7 @@ fun SettingsScreen(
                         if (showResources) scrollToTopTick++
                         showSystem = false; showPermissions = false; showDiagnostics = false
                         showWallpaperPicker = false; showFolderManager = false
-                        showDockCustomization = false; showTopBarCustomization = false; showFolderWindowCustomization = false
+                        showDockCustomization = false; showTopBarCustomization = false; showRightBarCustomization = false; showFolderWindowCustomization = false
                         showResources = true
                     }
                 }
@@ -420,6 +424,8 @@ fun SettingsScreen(
                 DockCustomizationPage(onBack = { showDockCustomization = false })
             } else if (showTopBarCustomization) {
                 TopBarCustomizationPage(onBack = { showTopBarCustomization = false })
+            } else if (showRightBarCustomization) {
+                RightBarCustomizationPage(onBack = { showRightBarCustomization = false })
             } else if (showFolderWindowCustomization) {
                 FolderWindowCustomizationPage(onBack = { showFolderWindowCustomization = false })
             } else if (showWidgetOverlayCustomization) {
@@ -453,6 +459,7 @@ fun SettingsScreen(
                     onOpenFolderManager = { showFolderManager = true },
                     onOpenDockCustomization = { showDockCustomization = true },
                     onOpenTopBarCustomization = { showTopBarCustomization = true },
+                    onOpenRightBarCustomization = { showRightBarCustomization = true },
                     onOpenFolderWindowCustomization = { showFolderWindowCustomization = true },
                     onOpenWidgetOverlayCustomization = { showWidgetOverlayCustomization = true },
                     scrollToTopSignal = scrollToTopTick,
@@ -8977,6 +8984,7 @@ private fun WorkspaceTab(
     onOpenFolderManager: () -> Unit = {},
     onOpenDockCustomization: () -> Unit = {},
     onOpenTopBarCustomization: () -> Unit = {},
+    onOpenRightBarCustomization: () -> Unit = {},
     onOpenFolderWindowCustomization: () -> Unit = {},
     onOpenWidgetOverlayCustomization: () -> Unit = {},
     scrollToTopSignal: Int = 0,
@@ -9115,7 +9123,7 @@ private fun WorkspaceTab(
         }
         CollapsibleCard(title = "External display appearance", defaultExpanded = true) {
             Text(
-                "Customize the look and behavior of the dock, the top window bar, folder windows, and the widget overlay shown on the external display.",
+                "Customize the look and behavior of the dock, the top window bar, the right side bar, folder windows, and the widget overlay shown on the external display.",
                 color = PhoneOnSurfaceMuted, style = MaterialTheme.typography.bodySmall,
             )
             Spacer(Modifier.height(6.dp))
@@ -9129,6 +9137,12 @@ private fun WorkspaceTab(
                 label = "Top Bar Customization",
                 value = "Position & style",
                 onClick = onOpenTopBarCustomization,
+            )
+            Spacer(Modifier.height(6.dp))
+            ActionRow(
+                label = "Right Bar Customization",
+                value = "Side mode & zoom",
+                onClick = onOpenRightBarCustomization,
             )
             Spacer(Modifier.height(6.dp))
             ActionRow(
@@ -9156,13 +9170,14 @@ private fun WorkspaceTab(
         if (showResetConfirm) {
             ResetConfirmDialog(
                 title = "Reset Workspace to defaults?",
-                message = "This resets the dock layout & style, top bar, folder windows, widget overlay background, app-search, and wallpaper to their defaults. Your dock apps, folders, and widgets are kept.",
+                message = "This resets the dock layout & style, top bar, right bar, folder windows, widget overlay background, app-search, and wallpaper to their defaults. Your dock apps, folders, and widgets are kept.",
                 onConfirm = {
                     showResetConfirm = false
                     scope.launch {
                         val keptItems = dockCfg.items
                         prefs.setDockConfig(DockConfig().copy(items = keptItems))
                         prefs.setTopBarConfig(com.portalpad.app.data.TopBarConfig())
+                        prefs.setRightBarConfig(com.portalpad.app.data.RightBarConfig())
                         prefs.setFolderWindowConfig(com.portalpad.app.data.FolderWindowConfig())
                         prefs.setWidgetOverlayConfig(
                             com.portalpad.app.data.WidgetOverlayConfig()
@@ -9896,6 +9911,285 @@ private fun TopBarCustomizationPage(onBack: () -> Unit) {
                 .background(PhoneSurfaceElevated)
                 .border(1.dp, PhoneAccent.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
                 .clickable { onBack() }
+                .padding(vertical = 16.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("\u2190 Back", color = PhoneOnSurface, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+/** Right Bar Customization sub-page: visibility/reveal zone/position & size/style + live preview. */
+@Composable
+private fun RightBarCustomizationPage(onBack: () -> Unit) {
+    val app = PortalPadApp.instance
+    val prefs = app.prefs
+    val scope = rememberCoroutineScope()
+    val scrollState = rememberScrollState()
+    val rightBarCfg by prefs.rightBarConfig.collectAsState(initial = com.portalpad.app.data.RightBarConfig())
+    val externalDisplayId by app.externalDisplayId.collectAsState()
+
+    // Show the right-edge detection-zone highlight & pin the Right Bar while this page is open.
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        app.setRightBarZonePreviewActive(true)
+        onDispose { app.setRightBarZonePreviewActive(false) }
+    }
+
+    Box(Modifier.fillMaxSize().background(PhoneBackground)) {
+        Column(Modifier.fillMaxSize()) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    "Right Bar Customization",
+                    color = PhoneOnSurface,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                )
+                PinnedDesktopPreviewCard(
+                    focus = DesktopPreviewFocus.RIGHT_BAR,
+                    externalDisplayConnected = externalDisplayId != null,
+                )
+            }
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                PageScrollChevrons(scrollState)
+                PageScrollbar(scrollState)
+                Column(
+                    Modifier
+                        .fillMaxSize()
+                        .verticalScroll(scrollState)
+                        .padding(horizontal = 16.dp)
+                        .padding(top = 4.dp, bottom = 72.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    SectionCard(title = "Visibility") {
+                        Text(
+                            if (rightBarCfg.autoHideAfterSec == 0) "Always visible" else "Auto-hide after: ${rightBarCfg.autoHideAfterSec}s",
+                            color = PhoneOnSurfaceMuted,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Slider(
+                            value = rightBarCfg.autoHideAfterSec.toFloat(),
+                            onValueChange = { n -> scope.launch { prefs.setRightBarConfig(rightBarCfg.copy(autoHideAfterSec = n.toInt())) } },
+                            valueRange = 0f..30f,
+                            steps = 29,
+                            colors = sliderColors(),
+                            modifier = Modifier.testTag("right_bar_autohide_slider"),
+                        )
+                    }
+                    SectionCard(title = "Reveal zone") {
+                        Text(
+                            "When the right bar is auto-hidden, move the cursor to the right edge of the display to bring it back. Scroll up or down while it is visible to adjust display zoom.",
+                            color = PhoneOnSurfaceMuted,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Text(
+                            "Detection zone width: ${rightBarCfg.revealZoneWidthPx}px",
+                            color = PhoneOnSurfaceMuted,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Slider(
+                            value = rightBarCfg.revealZoneWidthPx.toFloat(),
+                            onValueChange = { n -> scope.launch { prefs.setRightBarConfig(rightBarCfg.copy(revealZoneWidthPx = n.toInt())) } },
+                            valueRange = 1f..120f,
+                            steps = 0,
+                            colors = sliderColors(),
+                            modifier = Modifier.testTag("right_bar_zone_width_slider"),
+                        )
+                        Text(
+                            "Detection zone height: ${rightBarCfg.revealZoneHeightPct}%",
+                            color = PhoneOnSurfaceMuted,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Slider(
+                            value = rightBarCfg.revealZoneHeightPct.toFloat(),
+                            onValueChange = { n -> scope.launch { prefs.setRightBarConfig(rightBarCfg.copy(revealZoneHeightPct = n.toInt())) } },
+                            valueRange = 10f..100f,
+                            steps = 89,
+                            colors = sliderColors(),
+                            modifier = Modifier.testTag("right_bar_zone_height_slider"),
+                        )
+                        val rightBarRevealDelayMs = com.portalpad.app.data.snapRevealDelayMs(rightBarCfg.revealDelayMs)
+                        Text(
+                            "Reveal threshold: ${com.portalpad.app.data.formatRevealDelayMs(rightBarRevealDelayMs)}",
+                            color = PhoneOnSurfaceMuted,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Slider(
+                            value = rightBarRevealDelayMs.toFloat(),
+                            onValueChange = { n ->
+                                val snapped = com.portalpad.app.data.snapRevealDelayMs(n)
+                                if (snapped != rightBarCfg.revealDelayMs) {
+                                    scope.launch { prefs.setRightBarConfig(rightBarCfg.copy(revealDelayMs = snapped)) }
+                                }
+                            },
+                            valueRange = com.portalpad.app.data.MIN_REVEAL_DELAY_MS.toFloat()..com.portalpad.app.data.MAX_REVEAL_DELAY_MS.toFloat(),
+                            steps = 11,
+                            colors = sliderColors(),
+                            modifier = Modifier.testTag("right_bar_reveal_delay_slider"),
+                        )
+                        Text(
+                            "How long the cursor must stay in the reveal zone before the right bar pops up (0 to 3s in 250ms steps).",
+                            color = PhoneOnSurfaceDim,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Text(
+                            "The detection zone is highlighted on the external display while this page is open, so you can see what you're adjusting. It disappears when you go back.",
+                            color = PhoneOnSurfaceMuted,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Text("Highlight color", color = PhoneOnSurfaceMuted, style = MaterialTheme.typography.bodyMedium)
+                        ColorPointEditor("Zone highlight", rightBarCfg.zoneHighlightColor) { c ->
+                            scope.launch { prefs.setRightBarConfig(rightBarCfg.copy(zoneHighlightColor = c)) }
+                        }
+                    }
+                    CollapsibleCard(title = "Position & size") {
+                        Text("Position", color = PhoneOnSurfaceMuted, style = MaterialTheme.typography.bodyMedium)
+                        Row(
+                            Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            val positions = listOf(
+                                com.portalpad.app.data.RightBarPosition.TOP to "Top",
+                                com.portalpad.app.data.RightBarPosition.CENTER to "Center",
+                                com.portalpad.app.data.RightBarPosition.BOTTOM to "Bottom",
+                            )
+                            positions.forEach { (pos, label) ->
+                                val selected = rightBarCfg.position == pos
+                                Box(
+                                    Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (selected) PhoneAccent else PhoneSurfaceElevated)
+                                        .clickable { scope.launch { prefs.setRightBarConfig(rightBarCfg.copy(position = pos)) } }
+                                        .testTag("right_bar_pos_${pos.name.lowercase()}")
+                                        .padding(vertical = 10.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        label,
+                                        color = if (selected) PhoneBackground else PhoneOnSurface,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                    )
+                                }
+                            }
+                        }
+                        Text(
+                            "Height: ${rightBarCfg.heightPct}% of display",
+                            color = PhoneOnSurfaceMuted,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Slider(
+                            value = rightBarCfg.heightPct.toFloat(),
+                            onValueChange = { n -> scope.launch { prefs.setRightBarConfig(rightBarCfg.copy(heightPct = n.toInt())) } },
+                            valueRange = 30f..100f,
+                            steps = 69,
+                            colors = sliderColors(),
+                            modifier = Modifier.testTag("right_bar_height_slider"),
+                        )
+                        Text(
+                            "Bar size: ${rightBarCfg.sizePct}% (tiles + width)",
+                            color = PhoneOnSurfaceMuted,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Slider(
+                            value = rightBarCfg.sizePct.coerceIn(60, 160).toFloat(),
+                            onValueChange = { n -> scope.launch { prefs.setRightBarConfig(rightBarCfg.copy(sizePct = n.toInt())) } },
+                            valueRange = 60f..160f,
+                            steps = 99,
+                            colors = sliderColors(),
+                            modifier = Modifier.testTag("right_bar_size_slider"),
+                        )
+                        val clampedRightOffset = com.portalpad.app.data.clampRightBarOffsetDp(rightBarCfg.rightOffsetDp)
+                        Text(
+                            "Horizontal position: ${com.portalpad.app.data.formatRightBarOffsetDp(clampedRightOffset)}",
+                            color = PhoneOnSurfaceMuted,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Slider(
+                            value = clampedRightOffset.toFloat(),
+                            onValueChange = { n ->
+                                scope.launch {
+                                    prefs.setRightBarConfig(
+                                        rightBarCfg.copy(
+                                            rightOffsetDp = com.portalpad.app.data.clampRightBarOffsetDp(Math.round(n)),
+                                        ),
+                                    )
+                                }
+                            },
+                            valueRange = com.portalpad.app.data.MIN_RIGHT_BAR_OFFSET_DP.toFloat()..
+                                com.portalpad.app.data.MAX_RIGHT_BAR_OFFSET_DP.toFloat(),
+                            colors = sliderColors(),
+                            modifier = Modifier.testTag("right_bar_horizontal_position_slider"),
+                        )
+                        Text(
+                            "Move the right bar further left from the right edge or flush back against the right edge (0 dp = flush). Default: 0 dp.",
+                            color = PhoneOnSurfaceDim,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        androidx.compose.material3.TextButton(
+                            onClick = {
+                                scope.launch {
+                                    prefs.setRightBarConfig(
+                                        rightBarCfg.copy(
+                                            position = com.portalpad.app.data.RightBarPosition.CENTER,
+                                            heightPct = 30,
+                                            sizePct = 60,
+                                            rightOffsetDp = com.portalpad.app.data.DEFAULT_RIGHT_BAR_OFFSET_DP,
+                                            revealZoneWidthPx = 1,
+                                            revealZoneHeightPct = 35,
+                                            zoneHighlightColor = 0x66FFC83A,
+                                            autoHideAfterSec = 2,
+                                            revealDelayMs = com.portalpad.app.data.DEFAULT_REVEAL_DELAY_MS,
+                                        ),
+                                    )
+                                }
+                            },
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("right_bar_reset_layout_button"),
+                        ) {
+                            Text("Reset to defaults")
+                        }
+                    }
+                    CollapsibleCard(title = "Right bar style") {
+                        BarStyleControls(
+                            style = rightBarCfg.style,
+                            onChange = { s -> scope.launch { prefs.setRightBarConfig(rightBarCfg.copy(style = s)) } },
+                        )
+                        MatchAllSurfacesButton(sourceLabel = "right bar", sourceStyle = rightBarCfg.style)
+                    }
+                    var showRightBarResetConfirm by remember { mutableStateOf(false) }
+                    ResetToDefaultsButton("Reset Right Bar Customization to Defaults") { showRightBarResetConfirm = true }
+                    if (showRightBarResetConfirm) {
+                        ResetConfirmDialog(
+                            title = "Reset right bar customization to defaults?",
+                            message = "This resets the right bar position, size, detection zone, and style to their defaults.",
+                            onConfirm = {
+                                showRightBarResetConfirm = false
+                                scope.launch {
+                                    prefs.setRightBarConfig(com.portalpad.app.data.RightBarConfig())
+                                }
+                            },
+                            onCancel = { showRightBarResetConfirm = false },
+                        )
+                    }
+                }
+            }
+        }
+        Box(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .padding(horizontal = 16.dp, vertical = 14.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(PhoneSurfaceElevated)
+                .border(1.dp, PhoneAccent.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                .clickable { onBack() }
+                .testTag("right_bar_back_button")
                 .padding(vertical = 16.dp),
             contentAlignment = Alignment.Center,
         ) {
@@ -11531,7 +11825,7 @@ private fun MatchAllSurfacesButton(
     if (confirm) {
         ResetConfirmDialog(
             title = "Match all surfaces to the $sourceLabel?",
-            message = "This copies the $sourceLabel's gradient colors and type to the dock, top bar, and folder window so they all match. Each keeps its own corner radius. You can still adjust each one afterward.",
+            message = "This copies the $sourceLabel's gradient colors and type to the dock, top bar, right bar, and folder window so they all match. Each keeps its own corner radius. You can still adjust each one afterward.",
             onConfirm = {
                 confirm = false
                 scope.launch {
@@ -11544,6 +11838,8 @@ private fun MatchAllSurfacesButton(
                     prefs.setDockConfig(dock.copy(style = apply(dock.style)))
                     val top = prefs.topBarConfig.first()
                     prefs.setTopBarConfig(top.copy(style = apply(top.style)))
+                    val right = prefs.rightBarConfig.first()
+                    prefs.setRightBarConfig(right.copy(style = apply(right.style)))
                     val fw = prefs.folderWindowConfig.first()
                     prefs.setFolderWindowConfig(fw.copy(background = apply(fw.background)))
                 }

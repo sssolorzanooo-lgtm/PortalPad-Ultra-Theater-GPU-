@@ -9,7 +9,11 @@ import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import com.portalpad.app.PortalPadApp
+import com.portalpad.app.data.RightBarZoomController
 import com.portalpad.app.data.RunningTask
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -17,6 +21,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlin.math.roundToLong
 
 /**
@@ -488,6 +495,7 @@ class InputInjector(
         val x = cursorX
         val y = cursorY
         return PortalPadForegroundService.cursorOverTopWindowBarSurface(x, y) ||
+            PortalPadForegroundService.cursorOverRightBarSurface(x, y) ||
             isDockAddButtonAt(x, y) ||
             cachedButtonRects.any { r ->
                 x >= r.left && x <= r.right && y >= r.top && y <= r.bottom
@@ -684,6 +692,7 @@ class InputInjector(
         // — keyed off the controls' real accessibility bounds, so no window sizing exposes them.
         val onButton =
             PortalPadForegroundService.cursorOverTopWindowBarSurface(cursorX, cursorY) ||
+                PortalPadForegroundService.cursorOverRightBarSurface(cursorX, cursorY) ||
                 cachedButtonRects.any { r ->
                     cursorX >= r.left && cursorX <= r.right &&
                         cursorY >= r.top && cursorY <= r.bottom
@@ -1507,7 +1516,8 @@ class InputInjector(
     }
 
     private fun isTopBarSurfaceAt(x: Float, y: Float): Boolean =
-        PortalPadForegroundService.cursorOverTopWindowBarSurface(x, y)
+        PortalPadForegroundService.cursorOverTopWindowBarSurface(x, y) ||
+            PortalPadForegroundService.cursorOverRightBarSurface(x, y)
 
     private fun markTopBarSurfaceClick() {
         lastTopBarSurfaceClickAt = SystemClock.uptimeMillis()
@@ -3179,9 +3189,93 @@ class InputInjector(
     private var scrollAccumY = 0f
     private var lastScrollAt = 0L
 
+    private var rightBarZoomAccumNotches = 0f
+    private var rightBarZoomLastAt = 0L
+    private val rightBarZoomScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val rightBarZoomMutex = Mutex()
+
+    /**
+     * Handles mouse/wheel scroll while the Right Bar is visible.
+     * Positive [vNotches] = scroll up (zoom in), negative = scroll down (zoom out).
+     * Returns true if the Right Bar consumed the scroll event.
+     */
+    fun tryHandleRightBarZoomWheel(vNotches: Float): Boolean {
+        if (!PortalPadForegroundService.isRightBarVisible()) return false
+        if (vNotches != 0f) {
+            handleRightBarZoomNotches(vNotches)
+        } else {
+            PortalPadForegroundService.notifyRightBarScrollInteraction()
+        }
+        return true
+    }
+
+    private fun handleRightBarZoomNotches(rawNotchesUp: Float) {
+        PortalPadForegroundService.notifyRightBarScrollInteraction()
+        val now = SystemClock.uptimeMillis()
+        if (now - rightBarZoomLastAt > 250L) {
+            rightBarZoomAccumNotches = 0f
+        }
+        rightBarZoomLastAt = now
+        rightBarZoomAccumNotches += rawNotchesUp
+        val (steps, remainder) = RightBarZoomController.extractWheelSteps(rightBarZoomAccumNotches)
+        rightBarZoomAccumNotches = remainder
+        if (steps == 0) return
+
+        rightBarZoomScope.launch {
+            rightBarZoomMutex.withLock {
+                val app = PortalPadApp.instance
+                runCatching {
+                    val currentScreenPct = app.prefs.screenSizePct.first()
+                    val currentSideCfg = app.prefs.sideModeConfig.first()
+                    val activeIface = app.prefs.activeSideInterface.first()
+                    val currentPerApp = app.prefs.perAppSizeConfig.first()
+                    val pkg = app.activeExternalPackage.value
+                    val wasSideActive = currentSideCfg.activeInterfaceState(activeIface) != null
+
+                    val mutation = RightBarZoomController.applyScrollZoomSteps(
+                        stepCount = steps,
+                        screenSizePct = currentScreenPct,
+                        sideModeConfig = currentSideCfg,
+                        activeSideInterface = activeIface,
+                        perAppSizeConfig = currentPerApp,
+                        activeExternalPackage = pkg,
+                    )
+                    if (mutation.changed) {
+                        app.prefs.disableActiveTheaterRoom()
+                        if (mutation.screenSizePct != currentScreenPct) {
+                            app.prefs.setScreenSizePct(mutation.screenSizePct)
+                        }
+                        if (mutation.sideModeConfig != currentSideCfg) {
+                            app.prefs.setSideModeConfig(mutation.sideModeConfig)
+                        }
+                        if (mutation.perAppSizeConfig != currentPerApp) {
+                            app.prefs.setPerAppSizeConfig(mutation.perAppSizeConfig)
+                        }
+                        if (wasSideActive && mutation.activeCorner == null) {
+                            clickHaptic()
+                        }
+                    }
+                }.onFailure {
+                    Log.w(TAG, "Right bar scroll-to-zoom failed (steps=$steps)", it)
+                }
+            }
+        }
+    }
+
     /** Scroll via short swipe — same backend logic as click. */
     fun scroll(dx: Float, dy: Float) = safe {
         val mult = scrollSpeed * if (invertScroll) -1f else 1f
+        if (PortalPadForegroundService.isRightBarVisible()) {
+            scrollAccumX = 0f
+            scrollAccumY = 0f
+            val notchesUp = (-dy * mult) / 36f
+            if (notchesUp != 0f) {
+                handleRightBarZoomNotches(notchesUp)
+            } else {
+                PortalPadForegroundService.notifyRightBarScrollInteraction()
+            }
+            return@safe
+        }
         val now = SystemClock.uptimeMillis()
         // A pause resets the accumulator so a later flick doesn't combine with a
         // stale leftover from a previous, unrelated scroll.
@@ -3262,6 +3356,7 @@ class InputInjector(
      * fling/momentum, unlike [scrollPixels]'s swipe. [vNotches] +1 = up.
      */
     fun wheelScroll(vNotches: Float) = safe {
+        if (tryHandleRightBarZoomWheel(vNotches)) return@safe
         if (vNotches != 0f) notifyPageScroll(vNotches * 40f)
         if (isInputOnlyNativePointerActive()) {
             val be = PortalPadApp.instance.activeBoundBackend?.takeIf { it.isReady } ?: return@safe
@@ -3286,6 +3381,7 @@ class InputInjector(
      *  ever passed one because REL_HWHEEL was not captured, so the fourth
      *  parameter above sat hardcoded at 0f. */
     fun wheelScrollHorizontal(hNotches: Float) = safe {
+        if (PortalPadForegroundService.isRightBarVisible()) return@safe
         if (isInputOnlyNativePointerActive()) {
             val be = PortalPadApp.instance.activeBoundBackend?.takeIf { it.isReady } ?: return@safe
             val targetDisp = displayId
@@ -3310,6 +3406,15 @@ class InputInjector(
      * content UP (toward the top) — matching a standard mouse wheel-up.
      */
     fun scrollPixels(dx: Float, dy: Float) = safe {
+        if (PortalPadForegroundService.isRightBarVisible()) {
+            val notchesUp = dy / 36f
+            if (notchesUp != 0f) {
+                handleRightBarZoomNotches(notchesUp)
+            } else {
+                PortalPadForegroundService.notifyRightBarScrollInteraction()
+            }
+            return@safe
+        }
         if (isInputOnlyNativePointerActive()) {
             val be = PortalPadApp.instance.activeBoundBackend?.takeIf { it.isReady }
             if (be != null) {
@@ -3403,23 +3508,33 @@ class InputInjector(
     }
 
     fun remoteScrollDown(strength: Float = 1f) {
+        if (PortalPadForegroundService.isRightBarVisible()) {
+            handleRightBarZoomNotches(-strength.coerceIn(0.65f, 1.15f))
+            return
+        }
         notifyPageScroll(-40f * strength.coerceIn(0.65f, 1.15f))
         val scale = remoteScrollScale(strength)
         remoteSwipe(0f, -displayHeight / 8f * scale, remoteScrollDuration(strength))
     }
 
     fun remoteScrollUp(strength: Float = 1f) {
+        if (PortalPadForegroundService.isRightBarVisible()) {
+            handleRightBarZoomNotches(strength.coerceIn(0.65f, 1.15f))
+            return
+        }
         notifyPageScroll(40f * strength.coerceIn(0.65f, 1.15f))
         val scale = remoteScrollScale(strength)
         remoteSwipe(0f, displayHeight / 8f * scale, remoteScrollDuration(strength))
     }
 
     fun remoteScrollRight(strength: Float = 1f) {
+        if (PortalPadForegroundService.isRightBarVisible()) return
         val scale = remoteScrollScale(strength)
         remoteSwipe(-displayWidth / 8f * scale, 0f, remoteScrollDuration(strength))
     }
 
     fun remoteScrollLeft(strength: Float = 1f) {
+        if (PortalPadForegroundService.isRightBarVisible()) return
         val scale = remoteScrollScale(strength)
         remoteSwipe(displayWidth / 8f * scale, 0f, remoteScrollDuration(strength))
     }
@@ -3432,6 +3547,11 @@ class InputInjector(
      * 0.32/70ms cadence without creating an asynchronous swipe backlog.
      */
     private fun remoteHeldScroll(vNotches: Float, hNotches: Float) = safe {
+        if (PortalPadForegroundService.isRightBarVisible()) {
+            if (vNotches != 0f) handleRightBarZoomNotches(vNotches)
+            else PortalPadForegroundService.notifyRightBarScrollInteraction()
+            return@safe
+        }
         if (vNotches != 0f) notifyPageScroll(vNotches * 40f)
         if (isInputOnlyNativePointerActive()) {
             val be = PortalPadApp.instance.activeBoundBackend?.takeIf { it.isReady } ?: return@safe

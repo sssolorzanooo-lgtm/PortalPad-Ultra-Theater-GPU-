@@ -469,7 +469,9 @@ internal fun DockBar(
     val dockCustomizing = com.portalpad.app.PortalPadApp.instance
         .dockCustomizationActive.collectAsState().value
     val topBarPreviewing = com.portalpad.app.PortalPadApp.instance
-        .zonePreviewActive.collectAsState().value
+        .zonePreviewActive.collectAsState().value ||
+        com.portalpad.app.PortalPadApp.instance
+            .rightBarZonePreviewActive.collectAsState().value
 
     // "Always show dock on wallpaper": pin the dock visible (past the auto-hide
     // timer) whenever the external display is showing wallpaper — i.e. there is no

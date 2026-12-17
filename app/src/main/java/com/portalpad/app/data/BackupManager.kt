@@ -46,6 +46,7 @@ class BackupManager(private val context: Context) {
         "backup_frequency",
         "backup_last_success",
         "first_run_setup_completed",
+        "zoom_retention_deadline_ms",
     )
 
     /**

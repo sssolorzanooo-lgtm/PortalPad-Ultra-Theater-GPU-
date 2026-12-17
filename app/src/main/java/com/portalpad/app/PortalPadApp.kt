@@ -200,6 +200,15 @@ class PortalPadApp : Application() {
     val zonePreviewActive: StateFlow<Boolean> = _zonePreviewActive.asStateFlow()
     fun setZonePreviewActive(active: Boolean) { _zonePreviewActive.value = active }
 
+    /**
+     * True while the user is on the Right Bar customization sub-page, so the
+     * right-side bar overlay shows a translucent highlight of the right-edge
+     * reveal zone and pins the Right Bar visible on the external display.
+     */
+    private val _rightBarZonePreviewActive = MutableStateFlow(false)
+    val rightBarZonePreviewActive: StateFlow<Boolean> = _rightBarZonePreviewActive.asStateFlow()
+    fun setRightBarZonePreviewActive(active: Boolean) { _rightBarZonePreviewActive.value = active }
+
     // When true, the window-limit manager popup is showing on the external
     // display. Adding/closing windows from it triggers display changes that would
     // otherwise recreate the VD and tear the popup down (the "trackpad → home"

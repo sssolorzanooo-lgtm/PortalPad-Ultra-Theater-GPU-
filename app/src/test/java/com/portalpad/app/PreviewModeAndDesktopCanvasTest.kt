@@ -158,7 +158,8 @@ class PreviewModeAndDesktopCanvasTest {
     fun trackpadActivityPreviewExtra_andDesktopPreviewFocusValuesExist() {
         val intent = Intent().putExtra(TrackpadActivity.EXTRA_PREVIEW_MODE, true)
         assertTrue(intent.getBooleanExtra(TrackpadActivity.EXTRA_PREVIEW_MODE, false))
-        assertEquals(5, DesktopPreviewFocus.entries.size)
+        assertEquals(6, DesktopPreviewFocus.entries.size)
+        assertTrue(DesktopPreviewFocus.entries.contains(DesktopPreviewFocus.RIGHT_BAR))
     }
 
     @Test
