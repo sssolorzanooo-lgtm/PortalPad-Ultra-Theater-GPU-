@@ -19,6 +19,8 @@ import com.portalpad.app.data.TheaterZoomFrame
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * GPU color pipeline (spike #2). The compositor refused to honor a color
@@ -67,9 +69,16 @@ class GlColorRenderer(
     // so early setColorMatrix/setScreenTransform calls never sample an uninitialized
     // external OES texture before the VirtualDisplay produces a real frame.
     @Volatile private var frameAvailable = false
+    private val pendingTexFrames = AtomicInteger(0)
+    private val drawScheduled = AtomicBoolean(false)
+    private val drawRunnable = Runnable {
+        drawScheduled.set(false)
+        drawFrame()
+    }
     @Volatile private var contentFramePresented = false
     val hasPresentedContentFrame: Boolean get() = contentFramePresented
 
+    private var usesEs3 = false
     private var program = 0
     private var texId = 0
     private var aPos = 0
@@ -77,7 +86,9 @@ class GlColorRenderer(
     private var uStMatrix = 0
     private var uColorMatrix = 0
     private var uGamma = 0
+    private var uPassthrough = 0
     private var uTexture = 0
+    private var externalTexLinearFilter: Boolean? = null
 
     // Optional experimental Theater Seating backdrop pass (8K 2D texture drawn behind VD quad).
     private var theaterProgram = 0
@@ -99,6 +110,7 @@ class GlColorRenderer(
     // Row-major 4x4 color matrix; identity by default (no change).
     @Volatile private var colorMatrix = identity()
     @Volatile private var gamma = 1f
+    @Volatile private var isPassthrough = true
     private val stMatrix = FloatArray(16)
 
 
@@ -134,6 +146,7 @@ class GlColorRenderer(
                     setDefaultBufferSize(outputWidth, outputHeight)
                     setOnFrameAvailableListener({
                         frameAvailable = true
+                        pendingTexFrames.incrementAndGet()
                         requestDraw()
                     }, handler)
                 }
@@ -149,24 +162,30 @@ class GlColorRenderer(
         return ok
     }
 
-    fun updateOutputSize(width: Int, height: Int) {
+    /** Update only the GL output viewport dimensions without resetting SurfaceTexture's producer buffer size. */
+    fun updateOutputViewport(width: Int, height: Int) {
         if (released) return
         val w = width.coerceAtLeast(1)
         val h = height.coerceAtLeast(1)
         if (w == outputWidth && h == outputHeight) return
         handler.post {
             if (released) return@post
+            if (outputWidth == w && outputHeight == h) return@post
             outputWidth = w
             outputHeight = h
-            runCatching { surfaceTexture?.setDefaultBufferSize(w, h) }
-            if (frameAvailable) drawFrame()
+            if (frameAvailable) requestDraw()
         }
     }
 
+    fun updateOutputSize(width: Int, height: Int) = updateOutputViewport(width, height)
+
     fun setColorMatrix(matrix4x4: FloatArray, gammaValue: Float = 1f) {
         if (matrix4x4.size == 16) {
-            colorMatrix = matrix4x4.copyOf()
-            gamma = if (gammaValue > 0.05f) gammaValue else 1f
+            val copy = matrix4x4.copyOf()
+            val g = if (gammaValue > 0.05f) gammaValue else 1f
+            colorMatrix = copy
+            gamma = g
+            isPassthrough = isIdentityColor(copy, g)
             if (frameAvailable) requestDraw()
         }
     }
@@ -218,7 +237,7 @@ class GlColorRenderer(
             if (drawableRes == null || frame == null || resources == null) {
                 if (theaterFrame != null) {
                     theaterFrame = null
-                    if (frameAvailable) drawFrame()
+                    if (frameAvailable) requestDraw()
                 }
                 return@post
             }
@@ -267,13 +286,15 @@ class GlColorRenderer(
                 }
             }
             theaterFrame = frame
-            if (frameAvailable) drawFrame()
+            if (frameAvailable) requestDraw()
         }
     }
 
     private fun requestDraw() {
         if (released) return
-        handler.post { drawFrame() }
+        if (drawScheduled.compareAndSet(false, true)) {
+            handler.post(drawRunnable)
+        }
     }
 
     // ── Frame-time diagnostic (tag PortalPadDisplayDiag-adjacent): when on, logs
@@ -286,20 +307,27 @@ class GlColorRenderer(
         val st = surfaceTexture ?: return
         if (eglDisplay == EGL14.EGL_NO_DISPLAY || eglSurface == EGL14.EGL_NO_SURFACE) return
         val drawStartNs = System.nanoTime()
-        try {
-            st.updateTexImage()
-            st.getTransformMatrix(stMatrix)
-        } catch (t: Throwable) {
-            Log.w(TAG, "updateTexImage failed", t); return
+        val pending = pendingTexFrames.getAndSet(0)
+        if (pending > 0 || !contentFramePresented) {
+            val pulls = pending.coerceAtLeast(1)
+            try {
+                for (i in 0 until pulls) {
+                    st.updateTexImage()
+                }
+                st.getTransformMatrix(stMatrix)
+            } catch (t: Throwable) {
+                Log.w(TAG, "updateTexImage failed", t); return
+            }
+            if (!contentFramePresented) {
+                contentFramePresented = true
+                Log.d(TAG, "first content frame presented (mirror live)")
+            }
         }
         val frameTsNs = st.timestamp
-        if (!contentFramePresented) {
-            contentFramePresented = true
-            Log.d(TAG, "first content frame presented (mirror live)")
-        }
 
         // Primary output: the glasses.
         drawQuad()
+        GLES20.glFlush()
         EGL14.eglSwapBuffers(eglDisplay, eglSurface)
 
         // Recording tee: redraw the SAME frame (already in texId) to the encoder
@@ -310,6 +338,7 @@ class GlColorRenderer(
             runCatching {
                 if (EGL14.eglMakeCurrent(eglDisplay, recordEglSurface, recordEglSurface, eglContext)) {
                     drawQuad()
+                    GLES20.glFlush()
                     EGLExt.eglPresentationTimeANDROID(eglDisplay, recordEglSurface, frameTsNs)
                     EGL14.eglSwapBuffers(eglDisplay, recordEglSurface)
                 }
@@ -381,6 +410,11 @@ class GlColorRenderer(
     private fun drawQuad() {
         val tf = theaterFrame
         ensureQuadBuffers(tf)
+        GLES20.glDisable(GLES20.GL_BLEND)
+        GLES20.glDisable(GLES20.GL_DEPTH_TEST)
+        GLES20.glDisable(GLES20.GL_CULL_FACE)
+        GLES20.glDisable(GLES20.GL_SCISSOR_TEST)
+        GLES20.glColorMask(true, true, true, true)
         GLES20.glViewport(0, 0, outputWidth, outputHeight)
         GLES20.glClearColor(0f, 0f, 0f, 1f)
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
@@ -418,14 +452,29 @@ class GlColorRenderer(
         // form of our row-major color matrix.
         GLES20.glUniformMatrix4fv(uColorMatrix, 1, false, transpose(colorMatrix), 0)
         GLES20.glUniform1f(uGamma, gamma)
+        if (uPassthrough >= 0) {
+            GLES20.glUniform1i(uPassthrough, if (isPassthrough) 1 else 0)
+        }
 
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, texId)
+        val wantLinear = tf != null ||
+            kotlin.math.abs(screenScale - 1f) > 0.001f ||
+            kotlin.math.abs(offX) > 0.001f ||
+            kotlin.math.abs(offY) > 0.001f
+        if (externalTexLinearFilter != wantLinear) {
+            val mode = if (wantLinear) GLES20.GL_LINEAR else GLES20.GL_NEAREST
+            GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MIN_FILTER, mode)
+            GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MAG_FILTER, mode)
+            externalTexLinearFilter = wantLinear
+        }
         GLES20.glUniform1i(uTexture, 0)
 
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
         GLES20.glDisableVertexAttribArray(aPos)
         GLES20.glDisableVertexAttribArray(aTex)
+        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, 0)
+        GLES20.glUseProgram(0)
     }
 
     /**
@@ -513,8 +562,12 @@ class GlColorRenderer(
                 return@runCatching false
             }
             EGL14.eglMakeCurrent(eglDisplay, eglSurface, eglSurface, eglContext)
+            GLES20.glDisable(GLES20.GL_SCISSOR_TEST)
+            GLES20.glColorMask(true, true, true, true)
+            GLES20.glViewport(0, 0, outputWidth, outputHeight)
             GLES20.glClearColor(0f, 0f, 0f, 1f)
             GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+            GLES20.glFlush()
             EGL14.eglSwapBuffers(eglDisplay, eglSurface)
             true
         }.getOrDefault(false)
@@ -568,6 +621,8 @@ class GlColorRenderer(
             EGL14.EGL_ALPHA_SIZE, 8,
             EGL14.EGL_DEPTH_SIZE, 0,
             EGL14.EGL_STENCIL_SIZE, 0,
+            EGL14.EGL_SAMPLE_BUFFERS, 0,
+            EGL14.EGL_SAMPLES, 0,
             EGL14.EGL_NONE,
         )
         val cfgs = arrayOfNulls<EGLConfig>(32)
@@ -586,21 +641,41 @@ class GlColorRenderer(
                 depth = eglAttrib(c, EGL14.EGL_DEPTH_SIZE),
                 stencil = eglAttrib(c, EGL14.EGL_STENCIL_SIZE),
                 nativeVisualId = eglAttrib(c, EGL14.EGL_NATIVE_VISUAL_ID),
+                sampleBuffers = eglAttrib(c, EGL14.EGL_SAMPLE_BUFFERS),
+                samples = eglAttrib(c, EGL14.EGL_SAMPLES),
             )
         }
         val bestIdx = selectBest8BitEglConfigIndex(metrics)
         val chosen = cfgs[bestIdx] ?: cfgs[0] ?: error("no valid EGLConfig")
         val chosenMetrics = metrics.getOrNull(bestIdx)
+        eglConfig = chosen
+
+        // Prefer OpenGL ES 3.0 (native Valhall driver, IEEE isnan/isinf sanitization);
+        // fall back cleanly to OpenGL ES 2.0 on older hardware.
+        val ctxEs3 = EGL14.eglCreateContext(
+            eglDisplay, chosen, EGL14.EGL_NO_CONTEXT,
+            intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 3, EGL14.EGL_NONE), 0,
+        )
+        if (ctxEs3 != EGL14.EGL_NO_CONTEXT && EGL14.eglGetError() == EGL14.EGL_SUCCESS) {
+            eglContext = ctxEs3
+            usesEs3 = true
+        } else {
+            if (ctxEs3 != EGL14.EGL_NO_CONTEXT) {
+                EGL14.eglDestroyContext(eglDisplay, ctxEs3)
+            }
+            usesEs3 = false
+            eglContext = EGL14.eglCreateContext(
+                eglDisplay, chosen, EGL14.EGL_NO_CONTEXT,
+                intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE), 0,
+            )
+        }
+        if (eglContext == EGL14.EGL_NO_CONTEXT) error("eglCreateContext failed")
         Log.d(
             TAG,
-            "EGL config selected: rgba=${chosenMetrics?.red}/${chosenMetrics?.green}/" +
-                "${chosenMetrics?.blue}/${chosenMetrics?.alpha} visual=${chosenMetrics?.nativeVisualId} " +
-                "(candidates=$count)",
+            "EGL config selected (GLES ${if (usesEs3) 3 else 2}): rgba=${chosenMetrics?.red}/${chosenMetrics?.green}/" +
+                "${chosenMetrics?.blue}/${chosenMetrics?.alpha} msaa=${chosenMetrics?.samples} " +
+                "visual=${chosenMetrics?.nativeVisualId} (candidates=$count)",
         )
-        val ctxAttr = intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE)
-        eglConfig = chosen
-        eglContext = EGL14.eglCreateContext(eglDisplay, chosen, EGL14.EGL_NO_CONTEXT, ctxAttr, 0)
-        if (eglContext == EGL14.EGL_NO_CONTEXT) error("eglCreateContext failed")
         eglSurface = EGL14.eglCreateWindowSurface(eglDisplay, chosen, outputSurface, intArrayOf(EGL14.EGL_NONE), 0)
         if (eglSurface == EGL14.EGL_NO_SURFACE) error("eglCreateWindowSurface failed")
         if (!EGL14.eglMakeCurrent(eglDisplay, eglSurface, eglSurface, eglContext)) error("eglMakeCurrent failed")
@@ -613,26 +688,38 @@ class GlColorRenderer(
 
     private fun initGl() {
         GLES20.glDisable(GLES20.GL_DITHER)
+        GLES20.glDisable(GLES20.GL_BLEND)
+        GLES20.glDisable(GLES20.GL_DEPTH_TEST)
+        GLES20.glDisable(GLES20.GL_CULL_FACE)
+        GLES20.glDisable(GLES20.GL_SCISSOR_TEST)
         quadBuf = ByteBuffer.allocateDirect(quad.size * 4).order(ByteOrder.nativeOrder())
             .asFloatBuffer().apply { put(quad); position(0) }
         theaterQuadBuf = ByteBuffer.allocateDirect(quad.size * 4).order(ByteOrder.nativeOrder())
             .asFloatBuffer().apply { put(quad); position(0) }
 
-        program = buildProgram(VERTEX_SHADER, FRAGMENT_SHADER)
+        val builtEs3 = if (usesEs3) {
+            runCatching { buildProgram(VERTEX_SHADER_ES3, FRAGMENT_SHADER_ES3) }
+                .onFailure { Log.w(TAG, "ES3 OES shader compile failed; falling back to ES2 shader: ${it.message}") }
+                .getOrNull()
+        } else null
+        program = builtEs3 ?: buildProgram(VERTEX_SHADER, FRAGMENT_SHADER)
         aPos = GLES20.glGetAttribLocation(program, "aPosition")
         aTex = GLES20.glGetAttribLocation(program, "aTexCoord")
         uStMatrix = GLES20.glGetUniformLocation(program, "uStMatrix")
         uColorMatrix = GLES20.glGetUniformLocation(program, "uColorMatrix")
         uGamma = GLES20.glGetUniformLocation(program, "uGamma")
+        uPassthrough = GLES20.glGetUniformLocation(program, "uPassthrough")
         uTexture = GLES20.glGetUniformLocation(program, "sTexture")
         val tex = IntArray(2)
         GLES20.glGenTextures(2, tex, 0)
         texId = tex[0]
         GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, texId)
-        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
-        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_NEAREST)
+        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_NEAREST)
         GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
         GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, 0)
+        externalTexLinearFilter = false
 
         val maxTex = IntArray(1)
         GLES20.glGetIntegerv(GLES20.GL_MAX_TEXTURE_SIZE, maxTex, 0)
@@ -640,7 +727,10 @@ class GlColorRenderer(
             maxGlTextureSize = maxTex[0]
         }
 
-        theaterProgram = buildProgram(THEATER_VERTEX_SHADER, THEATER_FRAGMENT_SHADER)
+        val builtTheaterEs3 = if (usesEs3 && builtEs3 != null) {
+            runCatching { buildProgram(THEATER_VERTEX_SHADER_ES3, THEATER_FRAGMENT_SHADER_ES3) }.getOrNull()
+        } else null
+        theaterProgram = builtTheaterEs3 ?: buildProgram(THEATER_VERTEX_SHADER, THEATER_FRAGMENT_SHADER)
         theaterAPos = GLES20.glGetAttribLocation(theaterProgram, "aPosition")
         theaterATex = GLES20.glGetAttribLocation(theaterProgram, "aTexCoord")
         theaterUTexture = GLES20.glGetUniformLocation(theaterProgram, "sTheaterTexture")
@@ -705,6 +795,8 @@ class GlColorRenderer(
         val depth: Int,
         val stencil: Int,
         val nativeVisualId: Int,
+        val sampleBuffers: Int = 0,
+        val samples: Int = 0,
     )
 
     companion object {
@@ -789,6 +881,17 @@ class GlColorRenderer(
         /** True when all values are defaults (identity color). */
         fun isDefault(v: FloatArray): Boolean = v.size == 14 && v.indices.all { v[it] == DEFAULTS[it] }
 
+        private val IDENTITY_MATRIX = identity()
+
+        internal fun isIdentityColor(matrix: FloatArray, gammaValue: Float): Boolean {
+            if (matrix.size != 16) return false
+            if (kotlin.math.abs(gammaValue - 1f) > 0.001f) return false
+            for (i in 0 until 16) {
+                if (kotlin.math.abs(matrix[i] - IDENTITY_MATRIX[i]) > 1e-5f) return false
+            }
+            return true
+        }
+
         private fun identity() = floatArrayOf(
             1f, 0f, 0f, 0f,
             0f, 1f, 0f, 0f,
@@ -803,27 +906,84 @@ class GlColorRenderer(
         }
 
         /**
-         * Prefer exact 8-8-8-8 RGBA window configs over 10-bit (10-10-10-2) or FP16
-         * configs so external DisplayPort sinks never receive mismatched pixel formats.
+         * Prefer MSAA-free exact 8-8-8-8 RGBA window configs over 10-bit (10-10-10-2),
+         * FP16, or multisampled configs so external DisplayPort sinks never receive
+         * mismatched pixel formats or resolve artifacts.
          */
         internal fun selectBest8BitEglConfigIndex(configs: List<EglConfigMetrics>): Int {
             if (configs.isEmpty()) return 0
-            val exactRgba8888 = configs.indexOfFirst {
+            val noMsaaExactRgba8888 = configs.indexOfFirst {
                 it.red == 8 && it.green == 8 && it.blue == 8 && it.alpha == 8 &&
                     it.depth == 0 && it.stencil == 0 &&
+                    it.sampleBuffers == 0 && it.samples == 0 &&
                     it.nativeVisualId == android.graphics.PixelFormat.RGBA_8888
             }
-            if (exactRgba8888 >= 0) return exactRgba8888
-            val exact8888 = configs.indexOfFirst {
+            if (noMsaaExactRgba8888 >= 0) return noMsaaExactRgba8888
+            val noMsaaExact8888 = configs.indexOfFirst {
                 it.red == 8 && it.green == 8 && it.blue == 8 && it.alpha == 8 &&
-                    it.depth == 0 && it.stencil == 0
+                    it.depth == 0 && it.stencil == 0 &&
+                    it.sampleBuffers == 0 && it.samples == 0
             }
-            if (exact8888 >= 0) return exact8888
+            if (noMsaaExact8888 >= 0) return noMsaaExact8888
+            val noMsaa8888 = configs.indexOfFirst {
+                it.red == 8 && it.green == 8 && it.blue == 8 && it.alpha == 8 &&
+                    it.sampleBuffers == 0 && it.samples == 0
+            }
+            if (noMsaa8888 >= 0) return noMsaa8888
             val any8888 = configs.indexOfFirst {
                 it.red == 8 && it.green == 8 && it.blue == 8 && it.alpha == 8
             }
             return if (any8888 >= 0) any8888 else 0
         }
+
+        private const val VERTEX_SHADER_ES3 = """#version 300 es
+            in vec4 aPosition;
+            in vec4 aTexCoord;
+            uniform mat4 uStMatrix;
+            out vec2 vTexCoord;
+            void main() {
+                gl_Position = aPosition;
+                vTexCoord = (uStMatrix * aTexCoord).xy;
+            }
+        """
+
+        internal const val FRAGMENT_SHADER_ES3 = """#version 300 es
+            #extension GL_OES_EGL_image_external_essl3 : require
+            precision highp float;
+            in vec2 vTexCoord;
+            uniform samplerExternalOES sTexture;
+            uniform mat4 uColorMatrix;
+            uniform float uGamma;
+            uniform int uPassthrough;
+            out vec4 fragColor;
+            vec3 sanitizeRgb(vec3 v) {
+                bvec3 bad = bvec3(
+                    isnan(v.r) || isinf(v.r),
+                    isnan(v.g) || isinf(v.g),
+                    isnan(v.b) || isinf(v.b)
+                );
+                vec3 clean = vec3(
+                    bad.r ? 0.0 : v.r,
+                    bad.g ? 0.0 : v.g,
+                    bad.b ? 0.0 : v.b
+                );
+                return clamp(clean, 0.0, 1.0);
+            }
+            void main() {
+                vec3 src = sanitizeRgb(texture(sTexture, vTexCoord).rgb);
+                if (uPassthrough != 0) {
+                    fragColor = vec4(src, 1.0);
+                    return;
+                }
+                vec3 tuned = sanitizeRgb((uColorMatrix * vec4(src, 1.0)).rgb);
+                if (abs(uGamma - 1.0) > 0.001) {
+                    vec3 safe = max(tuned, vec3(1e-5));
+                    vec3 gammaApplied = pow(safe, vec3(1.0 / uGamma));
+                    tuned = mix(vec3(0.0), sanitizeRgb(gammaApplied), step(vec3(1e-5), tuned));
+                }
+                fragColor = vec4(tuned, 1.0);
+            }
+        """
 
         private const val VERTEX_SHADER = """
             attribute vec4 aPosition;
@@ -843,16 +1003,47 @@ class GlColorRenderer(
             uniform samplerExternalOES sTexture;
             uniform mat4 uColorMatrix;
             uniform float uGamma;
+            uniform int uPassthrough;
+            vec3 sanitizeRgb(vec3 v) {
+                float r = (v.r >= -65504.0 && v.r <= 65504.0) ? v.r : 0.0;
+                float g = (v.g >= -65504.0 && v.g <= 65504.0) ? v.g : 0.0;
+                float b = (v.b >= -65504.0 && v.b <= 65504.0) ? v.b : 0.0;
+                return clamp(vec3(r, g, b), 0.0, 1.0);
+            }
             void main() {
-                vec4 c = texture2D(sTexture, vTexCoord);
-                vec3 tuned = clamp((uColorMatrix * vec4(c.rgb, 1.0)).rgb, 0.0, 1.0);
+                vec3 src = sanitizeRgb(texture2D(sTexture, vTexCoord).rgb);
+                if (uPassthrough != 0) {
+                    gl_FragColor = vec4(src, 1.0);
+                    return;
+                }
+                vec3 tuned = sanitizeRgb((uColorMatrix * vec4(src, 1.0)).rgb);
                 // Bypass pow() at default gamma=1.0 and guard 0.0 channels so log2(0) never yields NaN.
                 if (abs(uGamma - 1.0) > 0.001) {
                     vec3 safe = max(tuned, vec3(1e-5));
                     vec3 gammaApplied = pow(safe, vec3(1.0 / uGamma));
-                    tuned = mix(vec3(0.0), gammaApplied, step(vec3(1e-5), tuned));
+                    tuned = mix(vec3(0.0), sanitizeRgb(gammaApplied), step(vec3(1e-5), tuned));
                 }
-                gl_FragColor = vec4(clamp(tuned, 0.0, 1.0), 1.0);
+                gl_FragColor = vec4(tuned, 1.0);
+            }
+        """
+
+        private const val THEATER_VERTEX_SHADER_ES3 = """#version 300 es
+            in vec4 aPosition;
+            in vec2 aTexCoord;
+            out vec2 vTexCoord;
+            void main() {
+                gl_Position = aPosition;
+                vTexCoord = aTexCoord;
+            }
+        """
+
+        private const val THEATER_FRAGMENT_SHADER_ES3 = """#version 300 es
+            precision highp float;
+            in vec2 vTexCoord;
+            uniform sampler2D sTheaterTexture;
+            out vec4 fragColor;
+            void main() {
+                fragColor = texture(sTheaterTexture, vTexCoord);
             }
         """
 

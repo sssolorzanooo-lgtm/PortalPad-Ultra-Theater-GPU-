@@ -158,17 +158,20 @@ class VirtualDisplayMirror(
     val isOnFallbackOverlay: Boolean get() = attached && forceOverlay2038
     val displayId: Int get() = display.displayId
 
+    @Volatile private var directSurfaceBound: Boolean = false
+
     private val surfaceCallback = object : SurfaceHolder.Callback {
         override fun surfaceCreated(holder: SurfaceHolder) {
             Log.d(TAG, "Mirror surface created on display ${display.displayId}")
-            bindVdSurface(holder)
+            bindVdSurface(holder, isSurfaceChange = false)
         }
         override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
             Log.d(TAG, "Mirror surface changed ${width}x$height on display ${display.displayId}")
-            bindVdSurface(holder)
+            bindVdSurface(holder, isSurfaceChange = true)
         }
         override fun surfaceDestroyed(holder: SurfaceHolder) {
             Log.d(TAG, "Mirror surface destroyed on display ${display.displayId}")
+            directSurfaceBound = false
             releaseGl()
             try { onSurfaceGone() }
             catch (t: Throwable) { Log.e(TAG, "onSurfaceGone threw", t) }
@@ -181,11 +184,25 @@ class VirtualDisplayMirror(
      * renders into. If GL setup fails, fall back to the plain holder.surface
      * (the proven path) so the glasses never go black.
      */
-    private fun bindVdSurface(holder: SurfaceHolder) {
+    private fun bindVdSurface(holder: SurfaceHolder, isSurfaceChange: Boolean = false) {
         val metrics = android.util.DisplayMetrics().also { display.getRealMetrics(it) }
         val sf = holder.surfaceFrame
         val w = (if (sf.width() > 1) sf.width() else metrics.widthPixels).coerceAtLeast(1)
         val h = (if (sf.height() > 1) sf.height() else metrics.heightPixels).coerceAtLeast(1)
+
+        // When surfaceChanged fires on an already-bound mirror (e.g. immediately after
+        // surfaceCreated or on layout updates), resize only the GL viewport without
+        // flushing a black frame or re-binding the live VirtualDisplay surface.
+        if (isSurfaceChange) {
+            val activeGl = glRenderer
+            if (activeGl != null) {
+                activeGl.updateOutputViewport(w, h)
+                return
+            }
+            if (directSurfaceBound) {
+                return
+            }
+        }
 
         // DIAG (Xiaomi blur + input): compare the physical panel's native pixels
         // and density against the SurfaceView we're rendering the VD into. If the
@@ -280,7 +297,7 @@ class VirtualDisplayMirror(
                     r.release(); null
                 }
             } else {
-                glRenderer?.updateOutputSize(w, h)
+                glRenderer?.updateOutputViewport(w, h)
                 glRenderer?.inputSurface
             }
         }.getOrNull()
@@ -288,6 +305,7 @@ class VirtualDisplayMirror(
         // VD renders into the GL input surface if available, else straight to
         // the glasses surface (no color, but guaranteed to show content).
         val target = glInput ?: holder.surface
+        directSurfaceBound = (glInput == null)
         if (glInput == null) Log.w(TAG, "GL color pipeline unavailable — using direct surface")
         // Retire any stale image before the new VD's first frame arrives. The panel
         // holds its last composited frame until something swaps a new one; a fresh
@@ -313,6 +331,7 @@ class VirtualDisplayMirror(
         // callback the surface is already gone, and a swap here would be a no-op.
         runCatching { glRenderer?.release() }
         glRenderer = null
+        directSurfaceBound = false
         forceGl = false
     }
 
@@ -380,6 +399,7 @@ class VirtualDisplayMirror(
         // ViewRootImpl, so SurfaceView's parent.requestTransparentRegion(this)
         // call in onAttachedToWindow doesn't crash with NPE.
         val host = android.widget.FrameLayout(ctx).apply {
+            setBackgroundColor(android.graphics.Color.BLACK)
             addView(
                 sv,
                 android.widget.FrameLayout.LayoutParams(

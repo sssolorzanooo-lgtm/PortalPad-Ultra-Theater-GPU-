@@ -84,7 +84,7 @@ class GpuPipelineAndRefreshRateTest {
     }
 
     @Test
-    fun glColorRenderer_selectsExact8BitRgbaConfigOver10BitAndFp16() {
+    fun glColorRenderer_selectsExact8BitMsaaFreeRgbaConfig() {
         val tenBit = GlColorRenderer.EglConfigMetrics(
             red = 10, green = 10, blue = 10, alpha = 2,
             depth = 0, stencil = 0, nativeVisualId = PixelFormat.RGBA_1010102,
@@ -93,6 +93,11 @@ class GpuPipelineAndRefreshRateTest {
             red = 16, green = 16, blue = 16, alpha = 16,
             depth = 0, stencil = 0, nativeVisualId = PixelFormat.RGBA_F16,
         )
+        val msaaRgba8888 = GlColorRenderer.EglConfigMetrics(
+            red = 8, green = 8, blue = 8, alpha = 8,
+            depth = 0, stencil = 0, nativeVisualId = PixelFormat.RGBA_8888,
+            sampleBuffers = 1, samples = 4,
+        )
         val rgba8888WithDepth = GlColorRenderer.EglConfigMetrics(
             red = 8, green = 8, blue = 8, alpha = 8,
             depth = 24, stencil = 8, nativeVisualId = PixelFormat.RGBA_8888,
@@ -100,21 +105,43 @@ class GpuPipelineAndRefreshRateTest {
         val exactRgba8888 = GlColorRenderer.EglConfigMetrics(
             red = 8, green = 8, blue = 8, alpha = 8,
             depth = 0, stencil = 0, nativeVisualId = PixelFormat.RGBA_8888,
+            sampleBuffers = 0, samples = 0,
         )
 
         val chosen = GlColorRenderer.selectBest8BitEglConfigIndex(
-            listOf(tenBit, fp16, rgba8888WithDepth, exactRgba8888),
+            listOf(tenBit, fp16, msaaRgba8888, rgba8888WithDepth, exactRgba8888),
         )
-        assertEquals(3, chosen)
+        assertEquals(4, chosen)
     }
 
     @Test
-    fun glColorRenderer_fragmentShaderUsesHighpSafeGammaAndOpaqueAlpha() {
-        val shader = GlColorRenderer.FRAGMENT_SHADER
-        assertTrue(shader.contains("precision highp float;"))
-        assertFalse(shader.contains("precision mediump float;"))
-        assertTrue(shader.contains("abs(uGamma - 1.0) > 0.001"))
-        assertTrue(shader.contains("max(tuned, vec3(1e-5))"))
-        assertTrue(shader.contains("gl_FragColor = vec4(clamp(tuned, 0.0, 1.0), 1.0);"))
+    fun glColorRenderer_shadersSanitizeNonFiniteAndSupportPassthrough() {
+        val es3 = GlColorRenderer.FRAGMENT_SHADER_ES3
+        assertTrue(es3.contains("#version 300 es"))
+        assertTrue(es3.contains("precision highp float;"))
+        assertTrue(es3.contains("isnan(v.r) || isinf(v.r)"))
+        assertTrue(es3.contains("uPassthrough"))
+        assertTrue(es3.contains("fragColor = vec4(tuned, 1.0);"))
+
+        val es2 = GlColorRenderer.FRAGMENT_SHADER
+        assertTrue(es2.contains("precision highp float;"))
+        assertFalse(es2.contains("precision mediump float;"))
+        assertTrue(es2.contains("sanitizeRgb("))
+        assertTrue(es2.contains("uPassthrough"))
+        assertTrue(es2.contains("abs(uGamma - 1.0) > 0.001"))
+        assertTrue(es2.contains("max(tuned, vec3(1e-5))"))
+        assertTrue(es2.contains("gl_FragColor = vec4(tuned, 1.0);"))
+    }
+
+    @Test
+    fun glColorRenderer_isIdentityColorDetectsDefaultsAndTuningChanges() {
+        val identityMatrix = GlColorRenderer.matrixFromValues(GlColorRenderer.DEFAULTS)
+        assertTrue(GlColorRenderer.isIdentityColor(identityMatrix, 1.0f))
+
+        val gammaChanged = GlColorRenderer.DEFAULTS.copyOf().apply { this[5] = 1.2f }
+        assertFalse(GlColorRenderer.isIdentityColor(GlColorRenderer.matrixFromValues(gammaChanged), 1.2f))
+
+        val brightnessChanged = GlColorRenderer.DEFAULTS.copyOf().apply { this[0] = 0.85f }
+        assertFalse(GlColorRenderer.isIdentityColor(GlColorRenderer.matrixFromValues(brightnessChanged), 1.0f))
     }
 }
