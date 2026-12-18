@@ -82,6 +82,7 @@ class RightBarOverlay(
     private var zoneHighlightParams: WindowManager.LayoutParams? = null
     @Volatile private var zonePreviewActive = false
     @Volatile private var suppressRevealUntilExit = false
+    @Volatile private var suppressedByOppositeBar = false
 
     private var scope: CoroutineScope? = null
     private var configObserverScope: CoroutineScope? = null
@@ -300,7 +301,11 @@ class RightBarOverlay(
             return
         }
 
-        if (rightBarCfg.autoHideAfterSec <= 0) setShown(true)
+        if (rightBarCfg.autoHideAfterSec <= 0 &&
+            !com.portalpad.app.service.PortalPadForegroundService.isLeftBarVisible()
+        ) {
+            setShown(true)
+        }
 
         val s = CoroutineScope(Dispatchers.Main)
         scope = s
@@ -398,7 +403,10 @@ class RightBarOverlay(
                         rightEdgeDwellJob?.cancel()
                         rightEdgeDwellJob = null
                     }
-                    if (cfg.autoHideAfterSec <= 0 && !shown && container != null && !sizeChanged) {
+                    if (hideChanged && cfg.autoHideAfterSec <= 0) {
+                        suppressedByOppositeBar = false
+                    }
+                    if (cfg.autoHideAfterSec <= 0 && !shown && container != null && !sizeChanged && !suppressedByOppositeBar) {
                         setShown(true)
                     } else if (hideChanged && shown && !sizeChanged) {
                         scheduleAutoHide()
@@ -417,6 +425,7 @@ class RightBarOverlay(
             obs.launch {
                 app.rightBarZonePreviewActive.collect { active ->
                     zonePreviewActive = active
+                    if (active) suppressedByOppositeBar = false
                     updateZoneHighlight()
                     if (active) setShown(true) else if (rightBarCfg.autoHideAfterSec > 0) setShown(false)
                 }
@@ -483,6 +492,9 @@ class RightBarOverlay(
                 val inBand = y >= yLo && y <= yLo + bandH
                 val inEdgeZone = x >= displayW - zoneW && inBand
 
+                if (inEdgeZone) {
+                    suppressedByOppositeBar = false
+                }
                 if (shown && cursorOverBarAt(x, y)) {
                     return@collect
                 }
@@ -492,7 +504,7 @@ class RightBarOverlay(
                     rightEdgeDwellJob = null
                 }
                 if (rightBarCfg.autoHideAfterSec <= 0) {
-                    if (!shown) setShown(true)
+                    if (!shown && !suppressedByOppositeBar) setShown(true)
                     return@collect
                 }
                 if (zonePreviewActive) {
@@ -623,10 +635,22 @@ class RightBarOverlay(
         tile.animate()?.scaleX(1f)?.scaleY(1f)?.setDuration(120L)?.start()
     }
 
-    private fun setShown(visible: Boolean) {
+    /** Immediately hides this bar because the Left Bar was opened (single-bar mutual exclusion). */
+    fun hideForExclusiveSideBar() {
+        rightEdgeDwellJob?.cancel()
+        rightEdgeDwellJob = null
+        suppressedByOppositeBar = true
+        setShown(false, notifyService = false)
+    }
+
+    private fun setShown(visible: Boolean, notifyService: Boolean = true) {
+        val becameVisible = visible && !shown
         shown = visible
         container?.visibility = if (visible) View.VISIBLE else View.GONE
         if (visible) {
+            if (becameVisible && notifyService) {
+                com.portalpad.app.service.PortalPadForegroundService.onRightBarShown()
+            }
             scheduleAutoHide()
         } else {
             autoHideJob?.cancel()
@@ -794,6 +818,7 @@ class RightBarOverlay(
         scope?.cancel()
         scope = null
         shown = false
+        suppressedByOppositeBar = false
         hoveredTile = null
         tiles = emptyList()
         container?.let { runCatching { windowManager.removeView(it) } }

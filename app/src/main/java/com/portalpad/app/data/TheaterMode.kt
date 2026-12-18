@@ -237,6 +237,17 @@ data class TheaterModeConfig(
         )
     }
 
+    /**
+     * Left Bar room selection always starts cleanly at [DEFAULT_THEATER_ZOOM_PCT] (65%),
+     * matching Right Bar's click-to-default-zoom rule.
+     */
+    fun withRoomSelectedDefaultZoom(selectedRoom: TheaterRoom): TheaterModeConfig = copy(
+        featureEnabled = true,
+        active = true,
+        roomId = selectedRoom.id,
+        zoomPct = DEFAULT_THEATER_ZOOM_PCT,
+    )
+
     fun withOff(): TheaterModeConfig = copy(featureEnabled = true, active = false)
 
     fun withZoom(pct: Int): TheaterModeConfig = copy(

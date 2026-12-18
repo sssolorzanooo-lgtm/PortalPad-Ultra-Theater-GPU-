@@ -69,7 +69,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shadow
@@ -101,6 +103,9 @@ import com.portalpad.app.data.FolderGridAlign
 import com.portalpad.app.data.FolderWindowConfig
 import com.portalpad.app.data.FolderWindowPosition
 import com.portalpad.app.data.FolderWindowVPosition
+import com.portalpad.app.data.LeftBarConfig
+import com.portalpad.app.data.LeftBarPosition
+import com.portalpad.app.data.LeftBarZoomController
 import com.portalpad.app.data.NotificationStore
 import com.portalpad.app.data.PerAppSizeConfig
 import com.portalpad.app.data.PreferencesRepository
@@ -110,11 +115,14 @@ import com.portalpad.app.data.RightBarZoomController
 import com.portalpad.app.data.SideCorner
 import com.portalpad.app.data.SideInterface
 import com.portalpad.app.data.SideModeConfig
+import com.portalpad.app.data.TheaterModeConfig
+import com.portalpad.app.data.TheaterRoom
 import com.portalpad.app.data.TopBarConfig
 import com.portalpad.app.data.TopBarPosition
 import com.portalpad.app.data.Wallpaper
 import com.portalpad.app.data.WidgetOverlayConfig
 import com.portalpad.app.data.clampDockBottomOffsetDp
+import com.portalpad.app.data.clampLeftBarOffsetDp
 import com.portalpad.app.data.clampRightBarOffsetDp
 import com.portalpad.app.data.clampTopBarOffsetDp
 import com.portalpad.app.ui.common.toComposeBrush
@@ -167,7 +175,9 @@ fun SimulatedDesktopCanvas(
     val dockCfg by prefs.dockConfig.collectAsState(initial = DockConfig())
     val topBarCfg by prefs.topBarConfig.collectAsState(initial = TopBarConfig())
     val rightBarCfg by prefs.rightBarConfig.collectAsState(initial = RightBarConfig())
+    val leftBarCfg by prefs.leftBarConfig.collectAsState(initial = LeftBarConfig())
     val sideModeCfg by prefs.sideModeConfig.collectAsState(initial = SideModeConfig())
+    val theaterModeCfg by prefs.theaterModeConfig.collectAsState(initial = TheaterModeConfig())
     val activeSideIface by prefs.activeSideInterface.collectAsState(initial = SideInterface.TRACKPAD)
     val screenSizePct by prefs.screenSizePct.collectAsState(initial = 100)
     val fwCfg by prefs.folderWindowConfig.collectAsState(initial = FolderWindowConfig())
@@ -191,6 +201,10 @@ fun SimulatedDesktopCanvas(
         )
     }
 
+    val (leftBarActiveRoom, leftBarZoomPct) = remember(theaterModeCfg) {
+        LeftBarZoomController.currentTheaterZoomSummary(theaterModeCfg)
+    }
+
     val firstDockFolder = remember(dockCfg.items) {
         dockCfg.items.filterIsInstance<DockItem.Folder>().firstOrNull()
     }
@@ -202,6 +216,8 @@ fun SimulatedDesktopCanvas(
     val showTopBar = showTopBarOverride ?: (focus == DesktopPreviewFocus.TOP_BAR ||
         focus == DesktopPreviewFocus.FULL_INTERACTIVE)
     val showRightBar = focus == DesktopPreviewFocus.RIGHT_BAR ||
+        focus == DesktopPreviewFocus.FULL_INTERACTIVE
+    val showLeftBar = focus == DesktopPreviewFocus.LEFT_BAR ||
         focus == DesktopPreviewFocus.FULL_INTERACTIVE
     val showWidgetLayer = focus == DesktopPreviewFocus.WIDGET_OVERLAY || showWidgetOverlayOverride
     val showFolderLayer = focus == DesktopPreviewFocus.FOLDER_WINDOW ||
@@ -282,6 +298,33 @@ fun SimulatedDesktopCanvas(
                                 )
                                 .padding(
                                     end = clampRightBarOffsetDp(rightBarCfg.rightOffsetDp).dp,
+                                    top = 16.dp,
+                                    bottom = 16.dp,
+                                ),
+                        )
+                    }
+                }
+
+                // 2c. Left Theater Mode Bar & reveal zone
+                if (showLeftBar || focus == DesktopPreviewFocus.LEFT_BAR) {
+                    if (focus == DesktopPreviewFocus.LEFT_BAR) {
+                        SimulatedLeftBarRevealZone(leftBarCfg)
+                    }
+                    if (showLeftBar) {
+                        SimulatedLeftBarStrip(
+                            config = leftBarCfg,
+                            activeRoom = leftBarActiveRoom,
+                            zoomPct = leftBarZoomPct,
+                            modifier = Modifier
+                                .align(
+                                    when (leftBarCfg.position) {
+                                        LeftBarPosition.TOP -> Alignment.TopStart
+                                        LeftBarPosition.BOTTOM -> Alignment.BottomStart
+                                        LeftBarPosition.CENTER -> Alignment.CenterStart
+                                    },
+                                )
+                                .padding(
+                                    start = clampLeftBarOffsetDp(leftBarCfg.leftOffsetDp).dp,
                                     top = 16.dp,
                                     bottom = 16.dp,
                                 ),
@@ -732,6 +775,219 @@ private fun SimulatedRightBarStrip(
         }
 
         Spacer(Modifier.height((7f * scale).dp))
+        Text(
+            text = "Scroll \u2195 Zoom",
+            color = Color.White.copy(alpha = 0.65f),
+            fontSize = (9f * scale).sp,
+        )
+    }
+}
+
+@Composable
+private fun BoxScope.SimulatedLeftBarRevealZone(config: LeftBarConfig) {
+    val spanFrac = config.revealZoneHeightPct.coerceIn(10, 100) / 100f
+    val thicknessDp = (config.revealZoneWidthPx.coerceIn(1, 120) / PreviewCursorState.BASELINE_DENSITY)
+        .coerceAtLeast(3f)
+        .dp
+    val zoneColor = Color(config.zoneHighlightColor.toInt())
+    val borderColor = zoneColor.copy(alpha = (zoneColor.alpha * 1.4f).coerceIn(0.35f, 0.95f))
+    val align = when (config.position) {
+        LeftBarPosition.TOP -> Alignment.TopStart
+        LeftBarPosition.BOTTOM -> Alignment.BottomStart
+        LeftBarPosition.CENTER -> Alignment.CenterStart
+    }
+    Box(
+        Modifier
+            .align(align)
+            .fillMaxHeight(spanFrac)
+            .width(thicknessDp)
+            .background(zoneColor)
+            .border(1.dp, borderColor),
+    )
+}
+
+@Composable
+private fun SimulatedLeftBarStrip(
+    config: LeftBarConfig,
+    activeRoom: TheaterRoom?,
+    zoomPct: Int,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val scale = TOPBAR_TO_DOCK_RATIO * (config.sizePct.coerceIn(60, 160) / 100f)
+    val brush = remember(config.style) { toComposeBrush(config.style) }
+    val shape = RoundedCornerShape((config.style.cornerRadiusDp * scale).dp)
+    val heightFrac = (config.heightPct.coerceIn(30, 100) / 100f).coerceIn(0.36f, 0.92f)
+    val accentActive = PhoneAccent
+    val accentBright = PhonePrimaryBright
+    val accentFill = PhonePrimary.copy(alpha = 0.22f)
+    val tileInactive = Color.White.copy(alpha = 0.72f)
+
+    Column(
+        modifier = modifier
+            .width((146f * scale).dp)
+            .fillMaxHeight(heightFrac)
+            .clip(shape)
+            .background(brush)
+            .border((1f * scale).dp, PhonePrimaryDim.copy(alpha = 0.7f), shape)
+            .padding(horizontal = (10f * scale).dp, vertical = (13f * scale).dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(bottom = (8f * scale).dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Theater",
+                color = Color.White.copy(alpha = 0.92f),
+                fontSize = (11f * scale).sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f),
+            )
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape((6f * scale).dp))
+                    .background(if (activeRoom != null) accentFill else Color.White.copy(alpha = 0.1f))
+                    .border(
+                        width = (1f * scale).dp,
+                        color = if (activeRoom != null) accentActive else Color.White.copy(alpha = 0.2f),
+                        shape = RoundedCornerShape((6f * scale).dp),
+                    )
+                    .padding(horizontal = (5f * scale).dp, vertical = (2f * scale).dp),
+            ) {
+                Text(
+                    text = "$zoomPct%",
+                    color = if (activeRoom != null) accentBright else Color.White,
+                    fontSize = (10f * scale).sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        }
+
+        // Off (Fullscreen) tile
+        val offSelected = activeRoom == null
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape((8f * scale).dp))
+                .background(if (offSelected) accentFill else Color.White.copy(alpha = 0.08f))
+                .border(
+                    width = (1f * scale).dp,
+                    color = if (offSelected) accentBright else Color.White.copy(alpha = 0.18f),
+                    shape = RoundedCornerShape((8f * scale).dp),
+                )
+                .padding(horizontal = (8f * scale).dp, vertical = (7f * scale).dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            SideModeFullscreenGlyph(
+                selected = offSelected,
+                activeColor = accentBright,
+                modifier = Modifier.size((24f * scale).dp, (18f * scale).dp),
+            )
+            Spacer(Modifier.width((6f * scale).dp))
+            Text(
+                text = "Off",
+                color = if (offSelected) Color.White else tileInactive,
+                fontSize = (10.5f * scale).sp,
+                fontWeight = if (offSelected) FontWeight.Bold else FontWeight.Medium,
+            )
+        }
+
+        Spacer(Modifier.height((6f * scale).dp))
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f, fill = false),
+            verticalArrangement = Arrangement.spacedBy((5f * scale).dp),
+        ) {
+            TheaterRoom.entries.chunked(2).forEach { rowRooms ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy((5f * scale).dp),
+                ) {
+                    rowRooms.forEach { room ->
+                        val selected = activeRoom == room
+                        val thumbBitmap = remember(room.drawableRes) {
+                            runCatching {
+                                val opts = BitmapFactory.Options().apply {
+                                    inSampleSize = 32
+                                    inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
+                                }
+                                BitmapFactory.decodeResource(context.resources, room.drawableRes, opts)?.asImageBitmap()
+                            }.getOrNull()
+                        }
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape((8f * scale).dp))
+                                .background(if (selected) accentFill else Color.White.copy(alpha = 0.08f))
+                                .border(
+                                    width = (1f * scale).dp,
+                                    color = if (selected) accentActive else Color.White.copy(alpha = 0.18f),
+                                    shape = RoundedCornerShape((8f * scale).dp),
+                                )
+                                .padding(horizontal = (3.5f * scale).dp, vertical = (4f * scale).dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(16f / 9f)
+                                    .clip(RoundedCornerShape((4f * scale).dp))
+                                    .background(Color.Black),
+                            ) {
+                                if (thumbBitmap != null) {
+                                    Image(
+                                        bitmap = thumbBitmap,
+                                        contentDescription = room.title,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                }
+                                if (selected) {
+                                    Canvas(modifier = Modifier.fillMaxSize()) {
+                                        drawRoundRect(
+                                            color = accentActive.copy(alpha = 0.9f),
+                                            topLeft = Offset(room.screenLeft * size.width, room.screenTop * size.height),
+                                            size = Size(
+                                                (room.screenRight - room.screenLeft) * size.width,
+                                                (room.screenBottom - room.screenTop) * size.height,
+                                            ),
+                                            cornerRadius = CornerRadius(1.5f, 1.5f),
+                                            style = Stroke(width = 1.5f),
+                                        )
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height((2.5f * scale).dp))
+                            Text(
+                                text = when (room) {
+                                    TheaterRoom.HOME_LIVING_DEN -> "Living"
+                                    TheaterRoom.HOME_BASEMENT_MEDIA -> "Media"
+                                    TheaterRoom.HOME_COZY_DEN -> "Cozy Den"
+                                    TheaterRoom.RED_CARPET -> "Carpet"
+                                    TheaterRoom.VIP_LOUNGE -> "VIP"
+                                    TheaterRoom.IMAX_STARLIGHT -> "IMAX"
+                                    TheaterRoom.HOME_LIVING_SETUP -> "Setup"
+                                },
+                                color = if (selected) Color.White else tileInactive,
+                                fontSize = (8.5f * scale).sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                    if (rowRooms.size == 1) {
+                        Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height((6f * scale).dp))
         Text(
             text = "Scroll \u2195 Zoom",
             color = Color.White.copy(alpha = 0.65f),

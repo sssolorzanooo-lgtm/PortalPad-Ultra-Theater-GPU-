@@ -14,6 +14,7 @@ import com.portalpad.app.data.WidgetOverlayConfig
 enum class DesktopPreviewFocus {
     DOCK,
     TOP_BAR,
+    LEFT_BAR,
     RIGHT_BAR,
     FOLDER_WINDOW,
     WIDGET_OVERLAY,

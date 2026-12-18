@@ -405,6 +405,9 @@ class WallpaperActivity : ComponentActivity() {
                         }
                         return true
                     }
+                    if (app.injector.tryHandleLeftBarZoomWheel(v)) {
+                        return true
+                    }
                     if (v != 0f) {
                         app.injector.notifyPageScroll(v * 40f)
                     }

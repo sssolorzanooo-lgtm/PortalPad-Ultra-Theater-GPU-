@@ -9,6 +9,7 @@ import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import com.portalpad.app.PortalPadApp
+import com.portalpad.app.data.LeftBarZoomController
 import com.portalpad.app.data.RightBarZoomController
 import com.portalpad.app.data.RunningTask
 import kotlinx.coroutines.CoroutineScope
@@ -496,6 +497,7 @@ class InputInjector(
         val y = cursorY
         return PortalPadForegroundService.cursorOverTopWindowBarSurface(x, y) ||
             PortalPadForegroundService.cursorOverRightBarSurface(x, y) ||
+            PortalPadForegroundService.cursorOverLeftBarSurface(x, y) ||
             isDockAddButtonAt(x, y) ||
             cachedButtonRects.any { r ->
                 x >= r.left && x <= r.right && y >= r.top && y <= r.bottom
@@ -693,6 +695,7 @@ class InputInjector(
         val onButton =
             PortalPadForegroundService.cursorOverTopWindowBarSurface(cursorX, cursorY) ||
                 PortalPadForegroundService.cursorOverRightBarSurface(cursorX, cursorY) ||
+                PortalPadForegroundService.cursorOverLeftBarSurface(cursorX, cursorY) ||
                 cachedButtonRects.any { r ->
                     cursorX >= r.left && cursorX <= r.right &&
                         cursorY >= r.top && cursorY <= r.bottom
@@ -1517,7 +1520,8 @@ class InputInjector(
 
     private fun isTopBarSurfaceAt(x: Float, y: Float): Boolean =
         PortalPadForegroundService.cursorOverTopWindowBarSurface(x, y) ||
-            PortalPadForegroundService.cursorOverRightBarSurface(x, y)
+            PortalPadForegroundService.cursorOverRightBarSurface(x, y) ||
+            PortalPadForegroundService.cursorOverLeftBarSurface(x, y)
 
     private fun markTopBarSurfaceClick() {
         lastTopBarSurfaceClickAt = SystemClock.uptimeMillis()
@@ -3262,6 +3266,63 @@ class InputInjector(
         }
     }
 
+    private var leftBarZoomAccumNotches = 0f
+    private var leftBarZoomLastAt = 0L
+
+    private fun isLeftBarTheaterZoomActive(): Boolean =
+        PortalPadForegroundService.isLeftBarVisible() &&
+            PortalPadApp.instance.theaterFramingActiveCached
+
+    /**
+     * Handles mouse/wheel scroll while the Left Bar is visible and a Theater room is selected.
+     * Positive [vNotches] = scroll up (zoom in), negative = scroll down (zoom out).
+     * When Theater Mode is Off, returns false so scroll follows regular page-scroll behavior.
+     */
+    fun tryHandleLeftBarZoomWheel(vNotches: Float): Boolean {
+        if (!isLeftBarTheaterZoomActive()) return false
+        if (vNotches != 0f) {
+            handleLeftBarZoomNotches(vNotches)
+        } else {
+            PortalPadForegroundService.notifyLeftBarScrollInteraction()
+        }
+        return true
+    }
+
+    private fun handleLeftBarZoomNotches(rawNotchesUp: Float) {
+        PortalPadForegroundService.notifyLeftBarScrollInteraction()
+        val now = SystemClock.uptimeMillis()
+        if (now - leftBarZoomLastAt > 250L) {
+            leftBarZoomAccumNotches = 0f
+        }
+        leftBarZoomLastAt = now
+        leftBarZoomAccumNotches += rawNotchesUp
+        val (steps, remainder) = RightBarZoomController.extractWheelSteps(leftBarZoomAccumNotches)
+        leftBarZoomAccumNotches = remainder
+        if (steps == 0) return
+
+        rightBarZoomScope.launch {
+            rightBarZoomMutex.withLock {
+                val app = PortalPadApp.instance
+                runCatching {
+                    val currentTheaterCfg = app.prefs.theaterModeConfig.first()
+                    val mutation = LeftBarZoomController.applyTheaterScrollZoomSteps(
+                        stepCount = steps,
+                        theaterModeConfig = currentTheaterCfg,
+                    )
+                    if (mutation.changed) {
+                        app.setTheaterFramingActiveCached(mutation.theaterModeConfig.isFramingDisplay())
+                        app.prefs.setTheaterModeConfig(mutation.theaterModeConfig)
+                        if (mutation.exitedToFullscreen) {
+                            clickHaptic()
+                        }
+                    }
+                }.onFailure {
+                    Log.w(TAG, "Left bar scroll-to-zoom failed (steps=$steps)", it)
+                }
+            }
+        }
+    }
+
     /** Scroll via short swipe — same backend logic as click. */
     fun scroll(dx: Float, dy: Float) = safe {
         val mult = scrollSpeed * if (invertScroll) -1f else 1f
@@ -3273,6 +3334,17 @@ class InputInjector(
                 handleRightBarZoomNotches(notchesUp)
             } else {
                 PortalPadForegroundService.notifyRightBarScrollInteraction()
+            }
+            return@safe
+        }
+        if (isLeftBarTheaterZoomActive()) {
+            scrollAccumX = 0f
+            scrollAccumY = 0f
+            val notchesUp = (-dy * mult) / 36f
+            if (notchesUp != 0f) {
+                handleLeftBarZoomNotches(notchesUp)
+            } else {
+                PortalPadForegroundService.notifyLeftBarScrollInteraction()
             }
             return@safe
         }
@@ -3356,7 +3428,7 @@ class InputInjector(
      * fling/momentum, unlike [scrollPixels]'s swipe. [vNotches] +1 = up.
      */
     fun wheelScroll(vNotches: Float) = safe {
-        if (tryHandleRightBarZoomWheel(vNotches)) return@safe
+        if (tryHandleRightBarZoomWheel(vNotches) || tryHandleLeftBarZoomWheel(vNotches)) return@safe
         if (vNotches != 0f) notifyPageScroll(vNotches * 40f)
         if (isInputOnlyNativePointerActive()) {
             val be = PortalPadApp.instance.activeBoundBackend?.takeIf { it.isReady } ?: return@safe
@@ -3381,7 +3453,7 @@ class InputInjector(
      *  ever passed one because REL_HWHEEL was not captured, so the fourth
      *  parameter above sat hardcoded at 0f. */
     fun wheelScrollHorizontal(hNotches: Float) = safe {
-        if (PortalPadForegroundService.isRightBarVisible()) return@safe
+        if (PortalPadForegroundService.isRightBarVisible() || isLeftBarTheaterZoomActive()) return@safe
         if (isInputOnlyNativePointerActive()) {
             val be = PortalPadApp.instance.activeBoundBackend?.takeIf { it.isReady } ?: return@safe
             val targetDisp = displayId
@@ -3412,6 +3484,15 @@ class InputInjector(
                 handleRightBarZoomNotches(notchesUp)
             } else {
                 PortalPadForegroundService.notifyRightBarScrollInteraction()
+            }
+            return@safe
+        }
+        if (isLeftBarTheaterZoomActive()) {
+            val notchesUp = dy / 36f
+            if (notchesUp != 0f) {
+                handleLeftBarZoomNotches(notchesUp)
+            } else {
+                PortalPadForegroundService.notifyLeftBarScrollInteraction()
             }
             return@safe
         }
@@ -3512,6 +3593,10 @@ class InputInjector(
             handleRightBarZoomNotches(-strength.coerceIn(0.65f, 1.15f))
             return
         }
+        if (isLeftBarTheaterZoomActive()) {
+            handleLeftBarZoomNotches(-strength.coerceIn(0.65f, 1.15f))
+            return
+        }
         notifyPageScroll(-40f * strength.coerceIn(0.65f, 1.15f))
         val scale = remoteScrollScale(strength)
         remoteSwipe(0f, -displayHeight / 8f * scale, remoteScrollDuration(strength))
@@ -3522,19 +3607,23 @@ class InputInjector(
             handleRightBarZoomNotches(strength.coerceIn(0.65f, 1.15f))
             return
         }
+        if (isLeftBarTheaterZoomActive()) {
+            handleLeftBarZoomNotches(strength.coerceIn(0.65f, 1.15f))
+            return
+        }
         notifyPageScroll(40f * strength.coerceIn(0.65f, 1.15f))
         val scale = remoteScrollScale(strength)
         remoteSwipe(0f, displayHeight / 8f * scale, remoteScrollDuration(strength))
     }
 
     fun remoteScrollRight(strength: Float = 1f) {
-        if (PortalPadForegroundService.isRightBarVisible()) return
+        if (PortalPadForegroundService.isRightBarVisible() || isLeftBarTheaterZoomActive()) return
         val scale = remoteScrollScale(strength)
         remoteSwipe(-displayWidth / 8f * scale, 0f, remoteScrollDuration(strength))
     }
 
     fun remoteScrollLeft(strength: Float = 1f) {
-        if (PortalPadForegroundService.isRightBarVisible()) return
+        if (PortalPadForegroundService.isRightBarVisible() || isLeftBarTheaterZoomActive()) return
         val scale = remoteScrollScale(strength)
         remoteSwipe(displayWidth / 8f * scale, 0f, remoteScrollDuration(strength))
     }
@@ -3550,6 +3639,11 @@ class InputInjector(
         if (PortalPadForegroundService.isRightBarVisible()) {
             if (vNotches != 0f) handleRightBarZoomNotches(vNotches)
             else PortalPadForegroundService.notifyRightBarScrollInteraction()
+            return@safe
+        }
+        if (isLeftBarTheaterZoomActive()) {
+            if (vNotches != 0f) handleLeftBarZoomNotches(vNotches)
+            else PortalPadForegroundService.notifyLeftBarScrollInteraction()
             return@safe
         }
         if (vNotches != 0f) notifyPageScroll(vNotches * 40f)

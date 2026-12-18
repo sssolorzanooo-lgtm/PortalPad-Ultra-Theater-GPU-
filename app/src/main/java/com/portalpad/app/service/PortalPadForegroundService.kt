@@ -66,6 +66,7 @@ class PortalPadForegroundService : Service() {
     private var taskbarOverlay: com.portalpad.app.presentation.TaskbarOverlay? = null
     private var topWindowBarOverlay: com.portalpad.app.presentation.TopWindowBarOverlay? = null
     private var rightBarOverlay: com.portalpad.app.presentation.RightBarOverlay? = null
+    private var leftBarOverlay: com.portalpad.app.presentation.LeftBarOverlay? = null
     private var shizukuWarningOverlay: com.portalpad.app.presentation.ShizukuWarningOverlay? = null
     private var notificationPanel: com.portalpad.app.presentation.NotificationPanelOverlay? = null
     private var quickSettingsPanel: com.portalpad.app.presentation.QuickSettingsOverlay? = null
@@ -306,6 +307,7 @@ class PortalPadForegroundService : Service() {
             runCatching {
                 val app = com.portalpad.app.PortalPadApp.instance
                 app.zonePreviewActive.value || app.rightBarZonePreviewActive.value ||
+                    app.leftBarZonePreviewActive.value ||
                     app.dockCustomizationActive.value ||
                     app.folderWindowPreviewActive.value || app.windowLimitActive.value
             }.getOrDefault(false)
@@ -2309,6 +2311,7 @@ class PortalPadForegroundService : Service() {
         taskbarOverlay?.dismiss(); taskbarOverlay = null
         topWindowBarOverlay?.dismiss(); topWindowBarOverlay = null
         rightBarOverlay?.dismiss(); rightBarOverlay = null
+        leftBarOverlay?.dismiss(); leftBarOverlay = null
         shizukuWarningOverlay?.dismiss(); shizukuWarningOverlay = null
         notificationPanel?.dismiss(); notificationPanel = null
     }
@@ -2489,7 +2492,8 @@ class PortalPadForegroundService : Service() {
     private suspend fun armOrClearZoomDisconnectRetention(app: PortalPadApp) {
         val pct = runCatching { app.prefs.screenSizePct.first() }.getOrDefault(100)
         val sideCfg = runCatching { app.prefs.sideModeConfig.first() }.getOrDefault(com.portalpad.app.data.SideModeConfig())
-        if (!com.portalpad.app.data.RightBarZoomController.shouldRetainZoomOnDisconnect(pct, sideCfg)) {
+        val theaterCfg = runCatching { app.prefs.theaterModeConfig.first() }.getOrDefault(com.portalpad.app.data.TheaterModeConfig())
+        if (!com.portalpad.app.data.RightBarZoomController.shouldRetainZoomOnDisconnect(pct, sideCfg, theaterCfg)) {
             cancelZoomDisconnectRetentionTimer()
             runCatching { app.prefs.setZoomRetentionDeadlineMs(0L) }
             return
@@ -2515,7 +2519,10 @@ class PortalPadForegroundService : Service() {
                 mainHandler.postDelayed(zoomRetentionExpireRunnable, remainingMs)
             }
         }
-        Log.d(TAG, "Zoom disconnect retention armed (${remainingMs}ms remaining, pct=$pct, sideEnabled=${sideCfg.anyEnabled()})")
+        Log.d(
+            TAG,
+            "Zoom disconnect retention armed (${remainingMs}ms remaining, pct=$pct, sideEnabled=${sideCfg.anyEnabled()}, theaterActive=${theaterCfg.isFramingDisplay()})",
+        )
     }
 
     private fun resolveZoomRetentionOnConnect(app: PortalPadApp) {
@@ -3400,6 +3407,7 @@ class PortalPadForegroundService : Service() {
         taskbarOverlay?.dismiss(); taskbarOverlay = null
         topWindowBarOverlay?.dismiss(); topWindowBarOverlay = null
         rightBarOverlay?.dismiss(); rightBarOverlay = null
+        leftBarOverlay?.dismiss(); leftBarOverlay = null
         shizukuWarningOverlay?.dismiss(); shizukuWarningOverlay = null
         val desktopMode = runCatching {
             kotlinx.coroutines.runBlocking {
@@ -3437,6 +3445,13 @@ class PortalPadForegroundService : Service() {
             ).also { it.show() }
         } catch (t: Throwable) {
             Log.w(TAG, "RightBarOverlay attach failed", t)
+        }
+        try {
+            leftBarOverlay = com.portalpad.app.presentation.LeftBarOverlay(
+                this, overlayDisplay, app.injector,
+            ).also { it.show() }
+        } catch (t: Throwable) {
+            Log.w(TAG, "LeftBarOverlay attach failed", t)
         }
 
         // Shizuku-disconnect warning banner. CRITICAL: this must live on the
@@ -6451,6 +6466,28 @@ class PortalPadForegroundService : Service() {
 
         fun notifyRightBarScrollInteraction() {
             instance?.rightBarOverlay?.notifyScrollInteraction()
+        }
+
+        fun onRightBarShown() {
+            instance?.leftBarOverlay?.hideForExclusiveSideBar()
+        }
+
+        /** Whether the Left Bar overlay is currently visible on the external display. */
+        fun isLeftBarVisible(): Boolean =
+            instance?.leftBarOverlay?.isShownNow() == true
+
+        fun cursorOverLeftBarControl(x: Float, y: Float): Boolean =
+            instance?.leftBarOverlay?.isVisibleControlAt(x, y) == true
+
+        fun cursorOverLeftBarSurface(x: Float, y: Float): Boolean =
+            instance?.leftBarOverlay?.isVisibleBarAt(x, y) == true
+
+        fun notifyLeftBarScrollInteraction() {
+            instance?.leftBarOverlay?.notifyScrollInteraction()
+        }
+
+        fun onLeftBarShown() {
+            instance?.rightBarOverlay?.hideForExclusiveSideBar()
         }
 
         /**

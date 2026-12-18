@@ -53,6 +53,7 @@ class PreferencesRepository(private val context: Context) {
         val DOCK_CONFIG = stringPreferencesKey("dock_config")          // JSON DockConfig
         val TOP_BAR_CONFIG = stringPreferencesKey("top_bar_config")    // JSON TopBarConfig
         val RIGHT_BAR_CONFIG = stringPreferencesKey("right_bar_config") // JSON RightBarConfig
+        val LEFT_BAR_CONFIG = stringPreferencesKey("left_bar_config")   // JSON LeftBarConfig
         val FOLDER_WINDOW_CONFIG = stringPreferencesKey("folder_window_config") // JSON FolderWindowConfig
         val WIDGET_OVERLAY_CONFIG = stringPreferencesKey("widget_overlay_config") // JSON WidgetOverlayConfig
         val SIDE_MODE_CONFIG = stringPreferencesKey("side_mode_config") // JSON SideModeConfig (per-interface)
@@ -835,12 +836,17 @@ class PreferencesRepository(private val context: Context) {
         p[Keys.TOP_BAR_CONFIG]?.let {
             runCatching { json.decodeFromString<TopBarConfig>(it) }.getOrNull()
         } ?: TopBarConfig()
-    }
+    }.distinctUntilChanged()
     val rightBarConfig: Flow<RightBarConfig> = context.dataStore.data.map { p ->
         p[Keys.RIGHT_BAR_CONFIG]?.let {
             runCatching { json.decodeFromString<RightBarConfig>(it) }.getOrNull()
         } ?: RightBarConfig()
-    }
+    }.distinctUntilChanged()
+    val leftBarConfig: Flow<LeftBarConfig> = context.dataStore.data.map { p ->
+        p[Keys.LEFT_BAR_CONFIG]?.let {
+            runCatching { json.decodeFromString<LeftBarConfig>(it) }.getOrNull()
+        } ?: LeftBarConfig()
+    }.distinctUntilChanged()
     val folderWindowConfig: Flow<FolderWindowConfig> = context.dataStore.data.map { p ->
         p[Keys.FOLDER_WINDOW_CONFIG]?.let {
             runCatching { json.decodeFromString<FolderWindowConfig>(it) }.getOrNull()
@@ -1122,6 +1128,9 @@ class PreferencesRepository(private val context: Context) {
     suspend fun setRightBarConfig(config: RightBarConfig) = context.dataStore.edit {
         it[Keys.RIGHT_BAR_CONFIG] = json.encodeToString(config)
     }
+    suspend fun setLeftBarConfig(config: LeftBarConfig) = context.dataStore.edit {
+        it[Keys.LEFT_BAR_CONFIG] = json.encodeToString(config)
+    }
     suspend fun setFolderWindowConfig(config: FolderWindowConfig) = context.dataStore.edit {
         it[Keys.FOLDER_WINDOW_CONFIG] = json.encodeToString(config)
     }
@@ -1161,10 +1170,17 @@ class PreferencesRepository(private val context: Context) {
     suspend fun resetZoomAndSideModeToFullscreen() = context.dataStore.edit { p ->
         p[Keys.SCREEN_SIZE_PCT] = 100
         p.remove(Keys.ZOOM_RETENTION_DEADLINE_MS)
-        val raw = p[Keys.SIDE_MODE_CONFIG] ?: return@edit
-        val current = runCatching { json.decodeFromString<SideModeConfig>(raw) }.getOrNull() ?: return@edit
-        if (current.anyEnabled()) {
-            p[Keys.SIDE_MODE_CONFIG] = json.encodeToString(current.withAllDisabled())
+        p[Keys.SIDE_MODE_CONFIG]?.let { raw ->
+            val current = runCatching { json.decodeFromString<SideModeConfig>(raw) }.getOrNull()
+            if (current != null && current.anyEnabled()) {
+                p[Keys.SIDE_MODE_CONFIG] = json.encodeToString(current.withAllDisabled())
+            }
+        }
+        p[Keys.THEATER_MODE_CONFIG]?.let { raw ->
+            val current = runCatching { json.decodeFromString<TheaterModeConfig>(raw) }.getOrNull()
+            if (current != null && current.active) {
+                p[Keys.THEATER_MODE_CONFIG] = json.encodeToString(current.withOff())
+            }
         }
     }
 

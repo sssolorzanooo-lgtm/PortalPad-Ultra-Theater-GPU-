@@ -149,11 +149,17 @@ object RightBarZoomController {
     }
 
     /**
-     * True if current zoom or Side Mode state deviates from Fullscreen 100% + Side Mode Off,
+     * True if current zoom, Side Mode, or Theater Mode state deviates from Fullscreen 100%,
      * meaning a 5-minute disconnect retention timer should preserve it across replugs.
      */
-    fun shouldRetainZoomOnDisconnect(screenSizePct: Int, sideModeConfig: SideModeConfig): Boolean =
-        sideModeConfig.anyEnabled() || screenSizePct.coerceIn(MIN_GLOBAL_ZOOM_PCT, MAX_ZOOM_PCT) < MAX_ZOOM_PCT
+    fun shouldRetainZoomOnDisconnect(
+        screenSizePct: Int,
+        sideModeConfig: SideModeConfig,
+        theaterModeConfig: TheaterModeConfig = TheaterModeConfig(),
+    ): Boolean =
+        sideModeConfig.anyEnabled() ||
+            theaterModeConfig.isFramingDisplay() ||
+            screenSizePct.coerceIn(MIN_GLOBAL_ZOOM_PCT, MAX_ZOOM_PCT) < MAX_ZOOM_PCT
 
     /**
      * True if a saved disconnect deadline has expired (or was invalid) relative to [nowMs].

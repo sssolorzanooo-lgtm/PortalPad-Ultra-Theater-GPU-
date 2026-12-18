@@ -209,6 +209,26 @@ class PortalPadApp : Application() {
     val rightBarZonePreviewActive: StateFlow<Boolean> = _rightBarZonePreviewActive.asStateFlow()
     fun setRightBarZonePreviewActive(active: Boolean) { _rightBarZonePreviewActive.value = active }
 
+    /**
+     * True while the user is on the Left Bar customization sub-page, so the
+     * left-side bar overlay shows a translucent highlight of the left-edge
+     * reveal zone and pins the Left Bar visible on the external display.
+     */
+    private val _leftBarZonePreviewActive = MutableStateFlow(false)
+    val leftBarZonePreviewActive: StateFlow<Boolean> = _leftBarZonePreviewActive.asStateFlow()
+    fun setLeftBarZonePreviewActive(active: Boolean) { _leftBarZonePreviewActive.value = active }
+
+    /**
+     * Synchronous mirror of `theaterModeConfig.isFramingDisplay()` so scroll-wheel
+     * interceptors can decide synchronously whether to consume scroll events when
+     * the Left Bar is visible without blocking on DataStore.
+     */
+    @Volatile var theaterFramingActiveCached: Boolean = false
+        private set
+    fun setTheaterFramingActiveCached(active: Boolean) {
+        theaterFramingActiveCached = active
+    }
+
     // When true, the window-limit manager popup is showing on the external
     // display. Adding/closing windows from it triggers display changes that would
     // otherwise recreate the VD and tear the popup down (the "trackpad → home"
@@ -1235,6 +1255,12 @@ class PortalPadApp : Application() {
         appScope.launch {
             prefs.inputOnlyDisconnectedAtMs.collectLatest { ts ->
                 inputOnlyDisconnectedAtMs = ts
+            }
+        }
+
+        appScope.launch {
+            prefs.theaterModeConfig.collectLatest { cfg ->
+                theaterFramingActiveCached = cfg.isFramingDisplay()
             }
         }
 

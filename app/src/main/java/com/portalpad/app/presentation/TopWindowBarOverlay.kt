@@ -94,6 +94,7 @@ class TopWindowBarOverlay(
     private var topEdgeDwellJob: Job? = null
     private var lastRevealDiag = 0L
     private var autoHideJob: Job? = null
+    private val configRevealTick = kotlinx.coroutines.flow.MutableStateFlow(0)
     // Persistent observer (separate from [scope], which is recreated on show/
     // dismiss) that watches the top-bar config and restyles the live bar when the
     // user changes settings in Workspace — so changes preview live on the glasses.
@@ -107,7 +108,7 @@ class TopWindowBarOverlay(
     // the reveal band at least once — otherwise a lingering cursor would
     // instantly re-show the bar and it would never stay hidden.
     @Volatile private var suppressRevealUntilExit = false
-    private enum class TopInteractionOwner { NONE, PORTALPAD, NATIVE_CAPTION }
+    internal enum class TopInteractionOwner { NONE, PORTALPAD, NATIVE_CAPTION }
     /**
      * First surface entered at the top keeps ownership until the pointer moves
      * below the whole top interaction area. This prevents PortalPad and Android
@@ -232,10 +233,7 @@ class TopWindowBarOverlay(
         val sizeScale = topBarCfg.sizePct.coerceIn(60, 160) / 100f
         density = (360f / 160f) * sizeScale
 
-        @Suppress("DEPRECATION")
-        val metrics = DisplayMetrics().also { display.getRealMetrics(it) }
-        displayW = metrics.widthPixels
-        displayH = metrics.heightPixels
+        refreshDisplayBounds()
 
         val bar = LinearLayout(displayContext).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -527,16 +525,31 @@ class TopWindowBarOverlay(
                     // thrash the window. Everything else restyles in place.
                     val sizeChanged = cfg.sizePct != topBarCfg.sizePct
                     val delayChanged = cfg.revealDelayMs != topBarCfg.revealDelayMs
+                    val hideChanged = cfg.autoHideAfterSec != topBarCfg.autoHideAfterSec
+                    val revealZoneChanged = cfg.position != topBarCfg.position ||
+                        cfg.revealZoneHeightPx != topBarCfg.revealZoneHeightPx ||
+                        cfg.revealZoneWidthPct != topBarCfg.revealZoneWidthPct ||
+                        delayChanged
                     topBarCfg = cfg
                     if (delayChanged) {
                         topEdgeDwellJob?.cancel()
                         topEdgeDwellJob = null
+                    }
+                    if (hideChanged && cfg.autoHideAfterSec <= 0) {
+                        suppressRevealUntilExit = false
+                        if (topInteractionOwner == TopInteractionOwner.NATIVE_CAPTION &&
+                            !injector.nativeCaptionDragActive.value
+                        ) {
+                            topInteractionOwner = TopInteractionOwner.NONE
+                        }
                     }
                     // If the user switches to always-visible (autoHideAfterSec <= 0)
                     // while the bar is attached, pin it shown now — don't wait for a
                     // cursor event. (No-op if a size rebuild is about to run below.)
                     if (cfg.autoHideAfterSec <= 0 && !shown && container != null && !sizeChanged) {
                         setShown(true)
+                    } else if (hideChanged && shown && !sizeChanged) {
+                        scheduleAutoHide()
                     }
                     if (sizeChanged && container != null) {
                         pendingSizeRecreate?.let { uiHandler.removeCallbacks(it) }
@@ -546,6 +559,9 @@ class TopWindowBarOverlay(
                     } else {
                         restyleInPlace()
                         updateZoneHighlight()
+                        if (revealZoneChanged || hideChanged) {
+                            configRevealTick.value += 1
+                        }
                     }
                 }
             }
@@ -556,8 +572,14 @@ class TopWindowBarOverlay(
                     // While previewing on the customization page, PIN the actual bar
                     // shown too — the user is on the phone and can't drive the glasses
                     // cursor into the top zone to reveal it, so otherwise only the
-                    // zone highlight appeared. On preview end, hide it again.
-                    if (active) setShown(true) else setShown(false)
+                    // zone highlight appeared. On preview end, only hide when
+                    // auto-hide is enabled (preserve Always-visible when 0).
+                    if (active) {
+                        suppressRevealUntilExit = false
+                        setShown(true)
+                    } else if (topBarCfg.autoHideAfterSec > 0) {
+                        setShown(false)
+                    }
                 }
             }
         }
@@ -573,24 +595,20 @@ class TopWindowBarOverlay(
                 injector.cursorPosition,
                 injector.cursorOverNativeCaptionHandle,
                 injector.nativeCaptionDragActive,
-            ) { position, overNativeCaption, nativeCaptionDrag ->
+                configRevealTick,
+            ) { position, overNativeCaption, nativeCaptionDrag, _ ->
                 Triple(position, overNativeCaption, nativeCaptionDrag)
             }.collect { (position, overNativeCaption, nativeCaptionDrag) ->
                 val (x, y) = position
                 val nativeCaptionAtPoint =
                     overNativeCaption || injector.isNativeCaptionHandleAt(x, y)
-                // DIAG-REVEAL: the reveal path had NO logging, so a "bar won't
-                // activate" report couldn't be discriminated (stuck overlay
-                // flag? suppress latch? dead collector? config?). One throttled
-                // line near the top edge names every gate. No lines at all
-                // while the cursor rides the top = this collector isn't running
-                // (attach/scope problem — see the attach lines).
                 val dnow = android.os.SystemClock.uptimeMillis()
                 if (y <= 200f && dnow - lastRevealDiag > 1000) {
                     lastRevealDiag = dnow
                     Log.d(TAG, "DIAG-REVEAL y=${y.toInt()} shown=$shown mode=$mode " +
                         "overlayOpen=${com.portalpad.app.PortalPadApp.instance.widgetOverlayOpen.value} " +
-                        "hideCfg=${topBarCfg.autoHideAfterSec} suppress=$suppressRevealUntilExit")
+                        "hideCfg=${topBarCfg.autoHideAfterSec} suppress=$suppressRevealUntilExit " +
+                        "owner=$topInteractionOwner nativeCap=$nativeCaptionAtPoint")
                 }
                 // Widget overlay is MODAL: while its full-screen layer is up the
                 // bar is unreachable beneath the scrim, so suppress reveal (and
@@ -607,106 +625,80 @@ class TopWindowBarOverlay(
                     if (!shown) setShown(true)
                     return@collect
                 }
-                // Reveal zone: a band of the configured width, positioned to match
-                // the bar (left/center/right), and a configured top-edge height.
-                val zoneH = topBarCfg.revealZoneHeightPx.coerceIn(2, 200).toFloat()
-                val band = displayW * (topBarCfg.revealZoneWidthPct.coerceIn(10, 100) / 100f)
-                val xLo = when (topBarCfg.position) {
-                    com.portalpad.app.data.TopBarPosition.LEFT -> 0f
-                    com.portalpad.app.data.TopBarPosition.RIGHT -> displayW - band
-                    else -> (displayW - band) / 2f
-                }
-                val inBand = x >= xLo && x <= xLo + band
-                val exitY = topInteractionExitY(zoneH)
-
-                // A drag already in progress is conclusive Android intent and
-                // overrides any earlier PortalPad hover ownership.
-                if (nativeCaptionDrag) {
-                    topInteractionOwner = TopInteractionOwner.NATIVE_CAPTION
-                }
-
-                // Ownership is released only below the whole bar/caption area,
-                // never by a sideways move across overlapping controls.
-                if (y > exitY && !nativeCaptionDrag) {
-                    topInteractionOwner = TopInteractionOwner.NONE
-                    layoutActionYieldUntilExit = false
-                }
-
-                // Arrange/stack actions dismiss the bar before moving windows.
-                // Freshly moved captions cannot reveal it again until one exit.
-                if (layoutActionYieldUntilExit && y <= exitY) {
-                    suppressRevealUntilExit = true
-                    if (shown) setShown(false)
-                    return@collect
-                }
-
-                when (topInteractionOwner) {
-                    TopInteractionOwner.NATIVE_CAPTION -> {
-                        suppressRevealUntilExit = true
-                        if (shown) setShown(false)
-                        return@collect
-                    }
-                    TopInteractionOwner.PORTALPAD -> {
-                        if (y <= exitY) {
-                            if (!shown) setShown(true)
-                            return@collect
-                        }
-                    }
-                    TopInteractionOwner.NONE -> Unit
-                }
-
-                // With no owner, the surface entered first wins. Direct entry
-                // onto caption chrome keeps PortalPad hidden. Entry onto the bar
-                // elsewhere claims PortalPad, so crossing buttons and gaps does
-                // not let Android steal the interaction halfway through.
-                if (nativeCaptionAtPoint) {
+                // While previewing on the customization page, keep the bar pinned
+                // regardless of cursor/caption state.
+                if (zonePreviewActive) {
                     topEdgeDwellJob?.cancel()
                     topEdgeDwellJob = null
-                    topInteractionOwner = TopInteractionOwner.NATIVE_CAPTION
-                    if (shown) setShown(false)
-                    return@collect
-                }
-                if (shown && cursorOverBarAt(x, y)) {
                     topInteractionOwner = TopInteractionOwner.PORTALPAD
+                    if (!shown) setShown(true)
                     return@collect
                 }
-                // Clear the post-timed-hide suppression once the cursor leaves
-                // the reveal zone in EITHER direction — horizontally out of the
-                // band, or vertically below the top strip. Previously this only
-                // cleared on a horizontal exit, so re-approaching the top edge
-                // vertically (the natural gesture) left the latch stuck and the
-                // bar refused to reveal until the cursor happened to drift
-                // sideways out of the band.
-                if (!inBand || y > zoneH) suppressRevealUntilExit = false
-                // autoHideAfterSec == 0 is normally pinned, but only after the
-                // native-caption handoff above has had first refusal.
-                if (topBarCfg.autoHideAfterSec <= 0) { if (!shown) setShown(true); return@collect }
-                // While previewing on the customization page, the bar is pinned
-                // shown — don't let the cursor-below rule hide it.
-                if (zonePreviewActive) { if (!shown) setShown(true); return@collect }
-                val dwellMs = com.portalpad.app.data.snapRevealDelayMs(topBarCfg.revealDelayMs).toLong()
-                if (y <= zoneH && inBand && !shown && !suppressRevealUntilExit) {
-                    if (dwellMs <= 0L) {
+
+                val cfg = topBarCfg
+                val (inBand, inRevealZone, zoneH) = evaluateTopRevealZone(
+                    x = x,
+                    y = y,
+                    displayWidthPx = displayW,
+                    config = cfg,
+                )
+                val exitY = topInteractionExitY(zoneH)
+
+                val step = evaluateRevealStep(
+                    y = y,
+                    zoneH = zoneH,
+                    exitY = exitY,
+                    inBand = inBand,
+                    inRevealZone = inRevealZone,
+                    shown = shown,
+                    cursorOverBar = shown && cursorOverBarAt(x, y),
+                    nativeCaptionAtPoint = nativeCaptionAtPoint,
+                    nativeCaptionDrag = nativeCaptionDrag,
+                    autoHideAfterSec = cfg.autoHideAfterSec,
+                    currentOwner = topInteractionOwner,
+                    suppressRevealUntilExit = suppressRevealUntilExit,
+                    layoutActionYieldUntilExit = layoutActionYieldUntilExit,
+                )
+                topInteractionOwner = step.nextOwner
+                suppressRevealUntilExit = step.nextSuppressRevealUntilExit
+                layoutActionYieldUntilExit = step.nextLayoutActionYieldUntilExit
+
+                when (step.action) {
+                    RevealStepAction.HIDE_NOW -> {
                         topEdgeDwellJob?.cancel()
                         topEdgeDwellJob = null
-                        topInteractionOwner = TopInteractionOwner.PORTALPAD
-                        setShown(true)
-                    } else if (topEdgeDwellJob?.isActive != true) {
-                        topEdgeDwellJob = s.launch {
-                            kotlinx.coroutines.delay(dwellMs)
+                        if (shown) setShown(false)
+                    }
+                    RevealStepAction.KEEP_OR_SHOW_NOW -> {
+                        topEdgeDwellJob?.cancel()
+                        topEdgeDwellJob = null
+                        if (!shown) setShown(true)
+                    }
+                    RevealStepAction.START_OR_KEEP_DWELL -> {
+                        val dwellMs = com.portalpad.app.data.snapRevealDelayMs(cfg.revealDelayMs).toLong()
+                        if (dwellMs <= 0L) {
+                            topEdgeDwellJob?.cancel()
                             topEdgeDwellJob = null
-                            if (!shown && !suppressRevealUntilExit &&
-                                !com.portalpad.app.PortalPadApp.instance.widgetOverlayOpen.value &&
-                                topInteractionOwner != TopInteractionOwner.NATIVE_CAPTION
-                            ) {
-                                topInteractionOwner = TopInteractionOwner.PORTALPAD
-                                setShown(true)
+                            topInteractionOwner = TopInteractionOwner.PORTALPAD
+                            if (!shown) setShown(true)
+                        } else if (topEdgeDwellJob?.isActive != true) {
+                            topEdgeDwellJob = s.launch {
+                                kotlinx.coroutines.delay(dwellMs)
+                                topEdgeDwellJob = null
+                                if (!shown && !suppressRevealUntilExit &&
+                                    !com.portalpad.app.PortalPadApp.instance.widgetOverlayOpen.value &&
+                                    !injector.nativeCaptionDragActive.value
+                                ) {
+                                    topInteractionOwner = TopInteractionOwner.PORTALPAD
+                                    setShown(true)
+                                }
                             }
                         }
                     }
-                } else {
-                    topEdgeDwellJob?.cancel()
-                    topEdgeDwellJob = null
+                    RevealStepAction.NONE -> {
+                        topEdgeDwellJob?.cancel()
+                        topEdgeDwellJob = null
+                    }
                 }
                 // Timed hide (>0) is handled by scheduleAutoHide(); the
                 // reveal-on-top-edge above brings a timed-hidden bar back.
@@ -1218,11 +1210,21 @@ class TopWindowBarOverlay(
         }.onFailure { Log.w(TAG, "updateZoneHighlight failed", it) }
     }
 
+    private fun refreshDisplayBounds() {
+        runCatching {
+            @Suppress("DEPRECATION")
+            val metrics = DisplayMetrics().also { display.getRealMetrics(it) }
+            if (metrics.widthPixels > 0) displayW = metrics.widthPixels
+            if (metrics.heightPixels > 0) displayH = metrics.heightPixels
+        }
+    }
+
     /** Re-apply the user's style + size/position to the already-attached bar
      *  view, so Workspace edits show live. No teardown — just updates the
      *  background drawable and the window LayoutParams. */
     private fun restyleInPlace() {
         val bar = container ?: return
+        refreshDisplayBounds()
         runCatching {
             bar.background = android.graphics.drawable.GradientDrawable(
                 topBarCfg.style.drawableOrientation(),
@@ -1297,7 +1299,9 @@ class TopWindowBarOverlay(
                 // full window and check again, so the bar hides only a full
                 // duration after the cursor LEAVES.
                 if (mode != Mode.IDLE || cursorOverBar()) continue
-                suppressRevealUntilExit = true
+                val (cx, cy) = runCatching { injector.cursorPosition.value }.getOrDefault(0f to 1000f)
+                val (_, inZone, _) = evaluateTopRevealZone(cx, cy, displayW, topBarCfg)
+                suppressRevealUntilExit = inZone
                 topInteractionOwner = TopInteractionOwner.NONE
                 setShown(false)
                 return@launch
@@ -1323,7 +1327,9 @@ class TopWindowBarOverlay(
 
     /** Bottom boundary that must be crossed to choose a different top surface. */
     private fun topInteractionExitY(zoneH: Float): Float = runCatching {
+        if (!shown) return@runCatching zoneH
         val c = container ?: return@runCatching zoneH
+        if (c.visibility != View.VISIBLE || c.height == 0) return@runCatching zoneH
         val loc = IntArray(2)
         c.getLocationOnScreen(loc)
         maxOf(zoneH, loc[1] + c.height + 12f)
@@ -2325,6 +2331,7 @@ class TopWindowBarOverlay(
         pendingAttachRetry?.let { uiHandler.removeCallbacks(it) }; pendingAttachRetry = null
         attachRetries = 0
         pendingSizeRecreate?.let { uiHandler.removeCallbacks(it) }; pendingSizeRecreate = null
+        topEdgeDwellJob?.cancel(); topEdgeDwellJob = null
         revealJob?.cancel(); revealJob = null
         autoHideJob?.cancel(); autoHideJob = null
         topInteractionOwner = TopInteractionOwner.NONE
@@ -2347,6 +2354,7 @@ class TopWindowBarOverlay(
             runCatching { windowManager.removeView(v) }
         }
         confirmView = null; confirmParams = null; confirmButtons = emptyList()
+        scope?.cancel()
         scope = null
         mode = Mode.IDLE
         shown = false
@@ -2366,10 +2374,174 @@ class TopWindowBarOverlay(
         lastPreview = null
     }
 
+    internal enum class RevealStepAction { NONE, HIDE_NOW, KEEP_OR_SHOW_NOW, START_OR_KEEP_DWELL }
+
+    internal data class RevealStepResult(
+        val action: RevealStepAction,
+        val nextOwner: TopInteractionOwner,
+        val nextSuppressRevealUntilExit: Boolean,
+        val nextLayoutActionYieldUntilExit: Boolean,
+    )
+
     companion object {
         private const val TAG = "WindowControlBar"
         private const val MIN_WINDOW_PX = 320
         /** Double-fire suppression window; see [debouncedClick]. */
         private const val CLICK_DEBOUNCE_MS = 300L
+
+        internal data class RevealZoneEval(
+            val inBand: Boolean,
+            val inRevealZone: Boolean,
+            val zoneHeightPx: Float,
+        )
+
+        internal fun evaluateTopRevealZone(
+            x: Float,
+            y: Float,
+            displayWidthPx: Int,
+            config: com.portalpad.app.data.TopBarConfig,
+        ): RevealZoneEval {
+            val zoneH = config.revealZoneHeightPx.coerceIn(2, 200).toFloat()
+            if (displayWidthPx <= 0 || x < 0f || y < 0f) {
+                return RevealZoneEval(inBand = false, inRevealZone = false, zoneHeightPx = zoneH)
+            }
+            val band = displayWidthPx * (config.revealZoneWidthPct.coerceIn(10, 100) / 100f)
+            val xLo = when (config.position) {
+                com.portalpad.app.data.TopBarPosition.LEFT -> 0f
+                com.portalpad.app.data.TopBarPosition.RIGHT -> displayWidthPx - band
+                else -> (displayWidthPx - band) / 2f
+            }
+            val inBand = x >= xLo && x <= xLo + band
+            return RevealZoneEval(
+                inBand = inBand,
+                inRevealZone = inBand && y <= zoneH,
+                zoneHeightPx = zoneH,
+            )
+        }
+
+        internal fun evaluateRevealStep(
+            y: Float,
+            zoneH: Float,
+            exitY: Float,
+            inBand: Boolean,
+            inRevealZone: Boolean,
+            shown: Boolean,
+            cursorOverBar: Boolean,
+            nativeCaptionAtPoint: Boolean,
+            nativeCaptionDrag: Boolean,
+            autoHideAfterSec: Int,
+            currentOwner: TopInteractionOwner,
+            suppressRevealUntilExit: Boolean,
+            layoutActionYieldUntilExit: Boolean,
+        ): RevealStepResult {
+            var owner = currentOwner
+            var suppress = suppressRevealUntilExit
+            var yieldLayout = layoutActionYieldUntilExit
+
+            if (nativeCaptionDrag) {
+                owner = TopInteractionOwner.NATIVE_CAPTION
+            }
+
+            if (y > exitY && !nativeCaptionDrag) {
+                owner = TopInteractionOwner.NONE
+                yieldLayout = false
+            }
+
+            // Always-visible mode stays pinned unless a native caption drag is active.
+            if (autoHideAfterSec <= 0) {
+                if (nativeCaptionDrag) {
+                    return RevealStepResult(
+                        action = RevealStepAction.HIDE_NOW,
+                        nextOwner = TopInteractionOwner.NATIVE_CAPTION,
+                        nextSuppressRevealUntilExit = suppress,
+                        nextLayoutActionYieldUntilExit = yieldLayout,
+                    )
+                }
+                val nextOwner = if (cursorOverBar) TopInteractionOwner.PORTALPAD else TopInteractionOwner.NONE
+                return RevealStepResult(
+                    action = RevealStepAction.KEEP_OR_SHOW_NOW,
+                    nextOwner = nextOwner,
+                    nextSuppressRevealUntilExit = false,
+                    nextLayoutActionYieldUntilExit = yieldLayout,
+                )
+            }
+
+            if (yieldLayout && y <= exitY) {
+                return RevealStepResult(
+                    action = RevealStepAction.HIDE_NOW,
+                    nextOwner = owner,
+                    nextSuppressRevealUntilExit = true,
+                    nextLayoutActionYieldUntilExit = true,
+                )
+            }
+
+            // Entering the configured reveal zone while the bar is hidden overrides any stale
+            // passive NATIVE_CAPTION lock unless the user is actively dragging a native caption.
+            if (!shown && inRevealZone && !nativeCaptionDrag && owner == TopInteractionOwner.NATIVE_CAPTION) {
+                owner = TopInteractionOwner.NONE
+            }
+
+            when (owner) {
+                TopInteractionOwner.NATIVE_CAPTION -> {
+                    return RevealStepResult(
+                        action = RevealStepAction.HIDE_NOW,
+                        nextOwner = owner,
+                        nextSuppressRevealUntilExit = true,
+                        nextLayoutActionYieldUntilExit = yieldLayout,
+                    )
+                }
+                TopInteractionOwner.PORTALPAD -> {
+                    if (y <= exitY) {
+                        return RevealStepResult(
+                            action = RevealStepAction.KEEP_OR_SHOW_NOW,
+                            nextOwner = owner,
+                            nextSuppressRevealUntilExit = suppress,
+                            nextLayoutActionYieldUntilExit = yieldLayout,
+                        )
+                    }
+                }
+                TopInteractionOwner.NONE -> Unit
+            }
+
+            if (shown && cursorOverBar) {
+                return RevealStepResult(
+                    action = RevealStepAction.KEEP_OR_SHOW_NOW,
+                    nextOwner = TopInteractionOwner.PORTALPAD,
+                    nextSuppressRevealUntilExit = suppress,
+                    nextLayoutActionYieldUntilExit = yieldLayout,
+                )
+            }
+
+            if (!inBand || y > zoneH) {
+                suppress = false
+            }
+
+            // Only yield to a passive native caption when the cursor is OUTSIDE the top reveal zone
+            // while already aiming at the caption below/beside the band (never block the reveal zone).
+            if (nativeCaptionAtPoint && !inRevealZone) {
+                return RevealStepResult(
+                    action = RevealStepAction.HIDE_NOW,
+                    nextOwner = if (shown) TopInteractionOwner.NATIVE_CAPTION else TopInteractionOwner.NONE,
+                    nextSuppressRevealUntilExit = suppress,
+                    nextLayoutActionYieldUntilExit = yieldLayout,
+                )
+            }
+
+            return if (inRevealZone && !shown && !suppress) {
+                RevealStepResult(
+                    action = RevealStepAction.START_OR_KEEP_DWELL,
+                    nextOwner = owner,
+                    nextSuppressRevealUntilExit = suppress,
+                    nextLayoutActionYieldUntilExit = yieldLayout,
+                )
+            } else {
+                RevealStepResult(
+                    action = RevealStepAction.NONE,
+                    nextOwner = owner,
+                    nextSuppressRevealUntilExit = suppress,
+                    nextLayoutActionYieldUntilExit = yieldLayout,
+                )
+            }
+        }
     }
 }
